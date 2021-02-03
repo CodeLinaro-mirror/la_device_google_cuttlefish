@@ -54,6 +54,7 @@ cvd_host_executables := \
     console_forwarder \
     assemble_cvd \
     run_cvd \
+    cvd_host_bugreport \
     cvd_status \
     webRTC \
     fsck.f2fs \
