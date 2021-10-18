@@ -56,6 +56,8 @@ cvd_host_executables := \
     run_cvd \
     cvd_internal_host_bugreport \
     cvd_internal_status \
+    cvd_host_bugreport \
+    cvd_status \
     webRTC \
     fsck.f2fs \
     resize.f2fs \
