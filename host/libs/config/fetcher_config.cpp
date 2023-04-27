@@ -123,6 +123,20 @@ bool FetcherConfig::LoadFromFile(const std::string& file) {
                << reader.getFormattedErrorMessages();
     return false;
   }
+
+  auto base_dir = cpp_dirname(file);
+  if (base_dir != "." && dictionary_->isMember(kCvdFiles)) {
+    LOG(INFO) << "Adjusting cvd_file paths to directory: " << base_dir;
+    for (const auto& member_name : (*dictionary_)[kCvdFiles].getMemberNames()) {
+      if (android::base::StartsWith(member_name, "/")) {
+        continue;
+      }
+      (*dictionary_)[kCvdFiles][base_dir + "/" + member_name] =
+          (*dictionary_)[kCvdFiles][member_name];
+      (*dictionary_)[kCvdFiles].removeMember(member_name);
+    }
+  }
+
   return true;
 }
 
