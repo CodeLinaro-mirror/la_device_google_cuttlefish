@@ -483,12 +483,12 @@ Result<void> SecureEnvMain(int argc, char** argv) {
   int weaver_in = FLAGS_weaver_fd_in;
   int weaver_out = FLAGS_weaver_fd_out;
   threads.emplace_back(
-      [weaver_in, weaver_out,
+      [weaver_in, weaver_out, resource_manager,
        weaver_snapshot_socket2 = std::move(weaver_snapshot_socket2)]() {
         int snapshot_socket_fd =
             std::move(weaver_snapshot_socket2)->UNMANAGED_Dup();
         weaver_ta_main(weaver_in, weaver_out, FLAGS_weaver_storage_path.c_str(),
-                       snapshot_socket_fd);
+                       resource_manager, snapshot_socket_fd);
       });
 
   for (auto& t : threads) {
