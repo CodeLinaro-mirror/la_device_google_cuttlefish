@@ -33,6 +33,14 @@ ifeq ($(RELEASE_CAR_SDV_ENABLE_INTEGRATION),true)
     ENABLE_SDV_INTEGRATION ?= true
 endif
 
+# Multi-User Multi-Display (MUMD) support selected at runtime with
+# androidboot.product.profile=mumd (see
+# packages/services/Car/car_product/dewd/unified/mumd/rro.mk). Both knobs only
+# add packages that stay idle unless the MUMD RROs are active.
+# NOTE: These must be set before inheriting car_generic_system.mk / car_product.mk.
+ENABLE_CLUSTER_OS_DOUBLE_RUNTIME ?= true
+ENABLE_PASSENGER_SYSTEMUI_RRO ?= true
+
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 $(call inherit-product, packages/services/Car/car_product/build/car_generic_system.mk)
 
@@ -42,6 +50,12 @@ PRODUCT_ENFORCE_ARTIFACT_PATH_REQUIREMENTS := true
 # Allow audio tracks and Audio HAL streams to run in real time priority
 #
 PRODUCT_PRODUCT_PROPERTIES += ro.audio.track_realtime_priority=1
+
+#
+# Runtime MUMD RROs and init configuration (inert without
+# androidboot.product.profile=mumd).
+#
+$(call inherit-product, packages/services/Car/car_product/dewd/unified/mumd/rro.mk)
 
 #
 # All components inherited here go to system_ext image
