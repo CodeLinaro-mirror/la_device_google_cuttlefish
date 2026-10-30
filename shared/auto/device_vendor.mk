@@ -179,16 +179,13 @@ PRODUCT_COPY_FILES += \
 endif
 
 # EVS
-# By default, we enable EvsManager, a sample EVS app, and a mock EVS HAL implementation.
+# By default, we enable EvsManager and a mock EVS HAL implementation.
 # If you want to use your own EVS HAL implementation, please set ENABLE_MOCK_EVSHAL as false
 # and add your HAL implementation to the product.  Please also check init.evs.rc and see how
-# you can configure EvsManager to use your EVS HAL implementation.  Similarly, please set
-# ENABLE_SAMPLE_EVS_APP as false if you want to use your own EVS app configuration or own EVS
-# app implementation.
+# you can configure EvsManager to use your EVS HAL implementation.
 ENABLE_EVS_SERVICE ?= true
 ENABLE_MOCK_EVSHAL ?= true
 ENABLE_CAREVSSERVICE_SAMPLE ?= true
-ENABLE_SAMPLE_EVS_APP ?= true
 
 ifeq ($(ENABLE_MOCK_EVSHAL), true)
 CUSTOMIZE_EVS_SERVICE_PARAMETER := true
@@ -197,11 +194,6 @@ PRODUCT_COPY_FILES += \
     device/google/cuttlefish/shared/auto/evs/init.evs.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.evs.rc
 endif
 BOARD_SEPOLICY_DIRS += device/google/cuttlefish/shared/auto/sepolicy/evs
-
-ifeq ($(ENABLE_SAMPLE_EVS_APP), true)
-PRODUCT_COPY_FILES += \
-    device/google/cuttlefish/shared/auto/evs/evs_app_config.json:$(TARGET_COPY_OUT_VENDOR)/etc/automotive/evs/config_override.json
-endif
 
 BOARD_IS_AUTOMOTIVE := true
 
