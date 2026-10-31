@@ -27,7 +27,6 @@ android_app {
     sdk_version: "current",
     privileged: true,
     optimize: {
-        proguard_flags_files: ["proguard.flags"],
         enabled: true,
     },
 }
