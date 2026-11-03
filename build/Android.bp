@@ -375,7 +375,6 @@ cvd_host_bootloader = [
 
 cvd_host_ti50_emulator = [
     "ti50_emulator_x86_64_bin",
-    "ti50_emulator_x86_64_lib",
 ]
 
 cvd_host_keyboard_config = [
