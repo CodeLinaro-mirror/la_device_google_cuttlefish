@@ -14,14 +14,25 @@
  * limitations under the License.
  */
 
+#include <set>
 #include <string>
+#include <vector>
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include "common/libs/utils/base64.h"
+#include "common/libs/utils/result_matchers.h"
+#include "host/commands/assemble_cvd/bootconfig_args.h"
+#include "host/libs/config/cuttlefish_config.h"
+#include "host/libs/config/gpu_mode.h"
+#include "host/libs/config/secure_hals.h"
 #include "launch_cvd.pb.h"
 
 namespace cuttlefish {
+
+using ::testing::Contains;
+using ::testing::Pair;
 
 TEST(DisplayConfigTest, ParseProto) {
   std::string flag_value = "ChoKCgi4CBDYBBh4IDwKDAi4CBDYBBh4IDwqAA==";
@@ -40,6 +51,210 @@ TEST(DisplayConfigTest, ParseProto) {
   EXPECT_EQ(proto_result.instances_size(), 1);
 
   ASSERT_TRUE(result);
+}
+
+TEST(BootconfigArgsTest, GuestKeymintAndGatekeeperNoneDisableCuttlefishApexes) {
+  CuttlefishConfig config;
+  config.set_vm_manager(VmmMode::kCrosvm);
+  config.set_secure_hals({
+      SecureHal::kHostOemlockSecure,
+      SecureHal::kGuestKeymintNone,
+      SecureHal::kGuestGatekeeperNone,
+  });
+  auto mutable_instance = config.ForInstance(1);
+  mutable_instance.set_target_arch(Arch::X86_64);
+  mutable_instance.set_gpu_mode(GpuMode::None);
+  mutable_instance.set_virtual_disk_paths({"disk.img"});
+
+  const auto& const_config = config;
+  auto instance = const_config.ForInstance(1);
+  auto args_res = BootconfigArgsFromConfig(const_config, instance, {});
+  ASSERT_TRUE(args_res.ok()) << args_res.error().FormatForEnv();
+
+  EXPECT_THAT(
+      *args_res,
+      Contains(Pair("androidboot.vendor.apex.com.android.hardware.keymint",
+                    "none")));
+  EXPECT_THAT(
+      *args_res,
+      Contains(Pair("androidboot.vendor.apex.com.android.hardware.gatekeeper",
+                    "none")));
+  EXPECT_THAT(
+      *args_res,
+      Contains(
+          Pair("androidboot.vendor.apex.com.android.hardware.weaver", "none")));
+}
+
+TEST(BootconfigArgsTest, GuestKeymintNoneOnlyDisablesKeymintApex) {
+  CuttlefishConfig config;
+  config.set_vm_manager(VmmMode::kCrosvm);
+  config.set_secure_hals({SecureHal::kGuestKeymintNone});
+  auto mutable_instance = config.ForInstance(1);
+  mutable_instance.set_target_arch(Arch::X86_64);
+  mutable_instance.set_gpu_mode(GpuMode::None);
+  mutable_instance.set_virtual_disk_paths({"disk.img"});
+
+  const auto& const_config = config;
+  auto instance = const_config.ForInstance(1);
+  auto args_res = BootconfigArgsFromConfig(const_config, instance, {});
+  ASSERT_TRUE(args_res.ok()) << args_res.error().FormatForEnv();
+
+  EXPECT_THAT(
+      *args_res,
+      Contains(Pair("androidboot.vendor.apex.com.android.hardware.keymint",
+                    "none")));
+  EXPECT_THAT(
+      *args_res,
+      Contains(Pair("androidboot.vendor.apex.com.android.hardware.gatekeeper",
+                    "com.android.hardware.gatekeeper.cf_remote")));
+}
+
+TEST(BootconfigArgsTest, GuestGatekeeperNoneOnlyDisablesGatekeeperApex) {
+  CuttlefishConfig config;
+  config.set_vm_manager(VmmMode::kCrosvm);
+  config.set_secure_hals({SecureHal::kGuestGatekeeperNone});
+  auto mutable_instance = config.ForInstance(1);
+  mutable_instance.set_target_arch(Arch::X86_64);
+  mutable_instance.set_gpu_mode(GpuMode::None);
+  mutable_instance.set_virtual_disk_paths({"disk.img"});
+
+  const auto& const_config = config;
+  auto instance = const_config.ForInstance(1);
+  auto args_res = BootconfigArgsFromConfig(const_config, instance, {});
+  ASSERT_TRUE(args_res.ok()) << args_res.error().FormatForEnv();
+
+  EXPECT_THAT(
+      *args_res,
+      Contains(Pair("androidboot.vendor.apex.com.android.hardware.keymint",
+                    "com.android.hardware.keymint.rust_cf_remote")));
+  EXPECT_THAT(
+      *args_res,
+      Contains(Pair("androidboot.vendor.apex.com.android.hardware.gatekeeper",
+                    "none")));
+}
+
+TEST(BootconfigArgsTest, OemlockOnlyWithTi50EmulatorFallsBackToRemoteApexes) {
+  CuttlefishConfig config;
+  config.set_vm_manager(VmmMode::kCrosvm);
+  config.set_secure_hals({SecureHal::kHostOemlockSecure});
+  auto mutable_instance = config.ForInstance(1);
+  mutable_instance.set_target_arch(Arch::X86_64);
+  mutable_instance.set_gpu_mode(GpuMode::None);
+  mutable_instance.set_virtual_disk_paths({"disk.img"});
+  mutable_instance.set_ti50_emulator("/path/to/ti50a-emulator");
+
+  const auto& const_config = config;
+  auto instance = const_config.ForInstance(1);
+  auto args_res = BootconfigArgsFromConfig(const_config, instance, {});
+  ASSERT_TRUE(args_res.ok()) << args_res.error().FormatForEnv();
+
+  EXPECT_THAT(
+      *args_res,
+      Contains(Pair("androidboot.vendor.apex.com.android.hardware.keymint",
+                    "com.android.hardware.keymint.rust_cf_remote")));
+  EXPECT_THAT(
+      *args_res,
+      Contains(Pair("androidboot.vendor.apex.com.android.hardware.gatekeeper",
+                    "com.android.hardware.gatekeeper.cf_remote")));
+  EXPECT_THAT(
+      *args_res,
+      Contains(
+          Pair("androidboot.vendor.apex.com.android.hardware.weaver", "none")));
+}
+
+TEST(BootconfigArgsTest, DefaultSecureHalsSelectsCuttlefishApexes) {
+  CuttlefishConfig config;
+  config.set_vm_manager(VmmMode::kCrosvm);
+  config.set_secure_hals({
+      SecureHal::kHostOemlockSecure,
+      SecureHal::kGuestKeymintInsecure,
+      SecureHal::kGuestGatekeeperInsecure,
+      SecureHal::kHostWeaverSecure,
+  });
+  auto mutable_instance = config.ForInstance(1);
+  mutable_instance.set_target_arch(Arch::X86_64);
+  mutable_instance.set_gpu_mode(GpuMode::None);
+  mutable_instance.set_virtual_disk_paths({"disk.img"});
+
+  const auto& const_config = config;
+  auto instance = const_config.ForInstance(1);
+  auto args_res = BootconfigArgsFromConfig(const_config, instance, {});
+  ASSERT_TRUE(args_res.ok()) << args_res.error().FormatForEnv();
+
+  EXPECT_THAT(
+      *args_res,
+      Contains(Pair("androidboot.vendor.apex.com.android.hardware.keymint",
+                    "com.android.hardware.keymint.rust_nonsecure")));
+  EXPECT_THAT(
+      *args_res,
+      Contains(Pair("androidboot.vendor.apex.com.android.hardware.gatekeeper",
+                    "com.android.hardware.gatekeeper.nonsecure")));
+  EXPECT_THAT(
+      *args_res,
+      Contains(Pair("androidboot.vendor.apex.com.android.hardware.weaver",
+                    "com.android.hardware.weaver.cf")));
+}
+
+TEST(BootconfigArgsTest, HostSecureHalsSelectsRemoteCuttlefishApexes) {
+  CuttlefishConfig config;
+  config.set_vm_manager(VmmMode::kCrosvm);
+  config.set_secure_hals({
+      SecureHal::kHostKeymintSecure,
+      SecureHal::kHostGatekeeperSecure,
+  });
+  auto mutable_instance = config.ForInstance(1);
+  mutable_instance.set_target_arch(Arch::X86_64);
+  mutable_instance.set_gpu_mode(GpuMode::None);
+  mutable_instance.set_virtual_disk_paths({"disk.img"});
+
+  const auto& const_config = config;
+  auto instance = const_config.ForInstance(1);
+  auto args_res = BootconfigArgsFromConfig(const_config, instance, {});
+  ASSERT_TRUE(args_res.ok()) << args_res.error().FormatForEnv();
+
+  EXPECT_THAT(
+      *args_res,
+      Contains(Pair("androidboot.vendor.apex.com.android.hardware.keymint",
+                    "com.android.hardware.keymint.rust_cf_remote")));
+  EXPECT_THAT(
+      *args_res,
+      Contains(Pair("androidboot.vendor.apex.com.android.hardware.gatekeeper",
+                    "com.android.hardware.gatekeeper.cf_remote")));
+}
+
+TEST(BootconfigArgsTest, ParseFormatAndValidateGuestNoneSecureHals) {
+  auto hals_res =
+      ParseSecureHals("oemlock,guest_keymint_none,guest_gatekeeper_none");
+  ASSERT_TRUE(hals_res.ok()) << hals_res.error().FormatForEnv();
+  const std::set<SecureHal> expected{
+      SecureHal::kHostOemlockSecure,
+      SecureHal::kGuestKeymintNone,
+      SecureHal::kGuestGatekeeperNone,
+  };
+  EXPECT_EQ(*hals_res, expected);
+  EXPECT_EQ(ToString(SecureHal::kGuestKeymintNone), "guest_keymint_none");
+  EXPECT_EQ(ToString(SecureHal::kGuestGatekeeperNone), "guest_gatekeeper_none");
+
+  EXPECT_THAT(ValidateSecureHals(*hals_res), IsOk());
+  EXPECT_THAT(ValidateSecureHals({SecureHal::kGuestKeymintNone,
+                                  SecureHal::kGuestGatekeeperInsecure}),
+              IsOk());
+  EXPECT_THAT(ValidateSecureHals({SecureHal::kGuestGatekeeperNone,
+                                  SecureHal::kGuestKeymintInsecure}),
+              IsOk());
+
+  EXPECT_THAT(ValidateSecureHals({SecureHal::kGuestKeymintNone,
+                                  SecureHal::kGuestKeymintInsecure}),
+              IsError());
+  EXPECT_THAT(ValidateSecureHals({SecureHal::kGuestKeymintNone,
+                                  SecureHal::kHostKeymintSecure}),
+              IsError());
+  EXPECT_THAT(ValidateSecureHals({SecureHal::kGuestGatekeeperNone,
+                                  SecureHal::kGuestGatekeeperInsecure}),
+              IsError());
+  EXPECT_THAT(ValidateSecureHals({SecureHal::kGuestGatekeeperNone,
+                                  SecureHal::kHostGatekeeperSecure}),
+              IsError());
 }
 
 }  // namespace cuttlefish
