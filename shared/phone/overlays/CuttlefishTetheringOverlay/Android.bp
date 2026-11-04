@@ -24,9 +24,11 @@ runtime_resource_overlay {
     sdk_version: "current",
 }
 
-override_runtime_resource_overlay {
+runtime_resource_overlay {
     name: "CuttlefishTetheringOverlayGoogle",
-    base: "CuttlefishTetheringOverlay",
+    resource_dirs: ["res"],
+    vendor: true,
+    sdk_version: "current",
     package_name: "com.google.android.networkstack.tethering.cuttlefishoverlay",
     target_package_name: "com.google.android.networkstack.tethering",
 }

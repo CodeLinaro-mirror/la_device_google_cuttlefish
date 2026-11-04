@@ -23,3 +23,12 @@ runtime_resource_overlay {
     vendor: true,
     sdk_version: "current",
 }
+
+runtime_resource_overlay {
+    name: "cuttlefish_overlay_connectivity_goog",
+    resource_dirs: ["res"],
+    vendor: true,
+    sdk_version: "current",
+    package_name: "com.google.android.connectivity.resources.cuttlefish.overlay.cf",
+    target_package_name: "com.google.android.connectivity.resources",
+}
