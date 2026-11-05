@@ -27,6 +27,58 @@
 
 namespace android {
 
+namespace {
+
+bool isSinkSupported(const std::shared_ptr<C2ComponentInterface>& intf) {
+  if (!intf) {
+    return false;
+  }
+  std::unique_ptr<C2PortTunneledModeTuning::output> param =
+      C2PortTunneledModeTuning::output::AllocUnique(0);
+  if (!param) {
+    return false;
+  }
+  std::vector<C2FieldSupportedValuesQuery> queries = {
+      C2FieldSupportedValuesQuery::Possible(
+          C2ParamField::Make(*param, param->m.mode)),
+  };
+  if (intf->querySupportedValues_vb(queries, C2_MAY_BLOCK) != C2_OK ||
+      queries[0].status != C2_OK) {
+    return false;
+  }
+  const uint32_t sink = static_cast<uint32_t>(C2TunneledModeStruct::SINK);
+  const C2FieldSupportedValues& values = queries[0].values;
+  switch (values.type) {
+    case C2FieldSupportedValues::VALUES:
+      for (const C2Value::Primitive& v : values.values) {
+        if (v.u32 == sink) {
+          return true;
+        }
+      }
+      return false;
+    case C2FieldSupportedValues::FLAGS:
+      for (const C2Value::Primitive& v : values.values) {
+        if ((v.u32 & sink) == sink) {
+          return true;
+        }
+      }
+      return false;
+    case C2FieldSupportedValues::RANGE: {
+      const auto& range = values.range;
+      if (sink < range.min.u32 || sink > range.max.u32 ||
+          range.num.u32 != range.denom.u32) {
+        return false;
+      }
+      return range.step.u32 == 0 ||
+             (sink - range.min.u32) % range.step.u32 == 0;
+    }
+    default:
+      return false;
+  }
+}
+
+}  // namespace
+
 CuttlefishComponentStore::StoreInterface::StoreInterface(
     const std::shared_ptr<C2ReflectorHelper>& helper)
     : C2InterfaceHelper(helper) {
@@ -112,12 +164,53 @@ c2_status_t CuttlefishComponentStore::createComponent(
   auto it = mFactories.find(name);
   if (it != mFactories.end() && it->second) {
     // TODO: get a unique node ID (similar to C2PlatformComponentStore)
-    return it->second->createComponent(0, component,
-                                       [](C2Component* p) { delete p; });
+    c2_status_t err = it->second->createComponent(
+        0, component, [](C2Component* p) { delete p; });
+    if (err == C2_OK && *component && isSinkSupported((*component)->intf())) {
+      std::lock_guard<std::mutex> lock(mDecodersWithSinkSupportLock);
+      std::erase_if(mDecodersWithSinkSupport,
+                    [](const auto& entry) { return entry.second.expired(); });
+      mDecodersWithSinkSupport[component->get()] = *component;
+    }
+    return err;
   }
   LOG(VERBOSE) << "CuttlefishComponentStore::createComponent not found: "
                << name;
   return C2_NOT_FOUND;
+}
+
+c2_status_t CuttlefishComponentStore::configureVideoSink(
+    const std::shared_ptr<C2Component>& component,
+    VideoSinkResolver resolveSink) {
+  if (!component) {
+    return C2_BAD_VALUE;
+  }
+  {
+    std::lock_guard<std::mutex> lock(mDecodersWithSinkSupportLock);
+    auto entry = mDecodersWithSinkSupport.find(component.get());
+    if (entry == mDecodersWithSinkSupport.end() || entry->second.expired()) {
+      return C2_OMITTED;
+    }
+  }
+  std::shared_ptr<C2ComponentInterface> intf = component->intf();
+  if (!intf || intf->getName() != kCuttlefishHevcDecName) {
+    return C2_OMITTED;
+  }
+  return static_cast<C2CuttlefishHevcDec*>(component.get())
+      ->setSinkOutput([resolveSink = std::move(resolveSink)]()
+                          -> std::optional<C2CuttlefishHevcDec::SinkOutput> {
+        if (!resolveSink) {
+          return std::nullopt;
+        }
+        std::optional<VideoSink> sink = resolveSink();
+        if (!sink || !sink->queue) {
+          return std::nullopt;
+        }
+        return C2CuttlefishHevcDec::SinkOutput{
+            .queue = std::move(sink->queue),
+            .wake = std::move(sink->wake),
+        };
+      });
 }
 
 c2_status_t CuttlefishComponentStore::createInterface(

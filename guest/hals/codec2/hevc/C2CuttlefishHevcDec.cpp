@@ -23,6 +23,7 @@
 #include "C2CuttlefishHevcDec.h"
 
 #include <algorithm>
+#include <utility>
 
 #include <android_media_swcodec_flags.h>
 #include <C2Debug.h>
@@ -40,10 +41,13 @@ namespace android {
 
 namespace {
 
-constexpr char COMPONENT_NAME[] = "c2.cuttlefish.hevc.decoder";
+constexpr const char* COMPONENT_NAME = kCuttlefishHevcDecName;
 constexpr uint32_t kDefaultOutputDelay = 8;
 constexpr uint32_t kMaxOutputDelay = 16;
 constexpr size_t kMinInputBufferSize = 2 * 1024 * 1024;
+#ifdef CUTTLEFISH_C2_SINK_MODE
+thread_local bool gAllowInternalTunneledModeChange = false;
+#endif
 
 bool isPlanarYUV420(const C2GraphicView& view) {
   const C2PlanarLayout& layout = view.layout();
@@ -240,7 +244,95 @@ class C2CuttlefishHevcDec::IntfImpl : public SimpleInterface<void>::BaseParams {
                      .withConstValue(new C2StreamPixelFormatInfo::output(
                          0u, HAL_PIXEL_FORMAT_YCBCR_420_888))
                      .build());
+
+#ifdef CUTTLEFISH_C2_SINK_MODE
+    // TODO(b/579049322): make the CUTTLEFISH_C2_SINK_MODE blocks unconditional
+    // once media.c2 V3 is frozen.
+    // SINK output mode (IComponent.configureVideoSink()); SIDEBAND is not
+    // supported.
+    addParameter(
+        DefineParam(mTunneledMode, C2_PARAMKEY_TUNNELED_RENDER)
+            .withDefault(C2PortTunneledModeTuning::output::AllocShared(
+                0u, C2PortTunneledModeTuning::Struct::NONE,
+                C2PortTunneledModeTuning::Struct::REALTIME,
+                std::vector<int32_t>{}))
+            .withFields(
+                {C2F(mTunneledMode, m.mode)
+                     .oneOf({C2PortTunneledModeTuning::Struct::NONE,
+                             C2PortTunneledModeTuning::Struct::SINK}),
+                 C2F(mTunneledMode, m.syncType)
+                     .oneOf({C2PortTunneledModeTuning::Struct::REALTIME})})
+            .withSetter(TunneledModeSetter)
+            .build());
+#endif
   }
+
+#ifdef CUTTLEFISH_C2_SINK_MODE
+  // Clients can't change the mode: SINK is entered only by configureVideoSink()
+  // and left only by reset() or release() (C2Config.h).
+  static C2R TunneledModeSetter(
+      bool mayBlock, const C2P<C2PortTunneledModeTuning::output>& oldMe,
+      C2P<C2PortTunneledModeTuning::output>& me) {
+    (void)mayBlock;
+    if (me.v.m.mode != oldMe.v.m.mode && !gAllowInternalTunneledModeChange) {
+      me.set().m.mode = oldMe.v.m.mode;
+      // Not C2R::Ok().plus(...): plus() keeps the OK status, so config()
+      // would not return C2_BAD_VALUE.
+      return C2SettingResultBuilder::BadValue(me.F(me.v.m.mode));
+    }
+    return C2R::Ok();
+  }
+
+  // C2InterfaceHelper::Field::mustBe() returns C2ParamFieldValuesBuilder by
+  // value, slicing SupportedValuesBuilder before oneOf() runs, so
+  // C2InterfaceHelper::querySupportedValues() falls back to POSSIBLE values.
+  // Restrict CURRENT supported values of mTunneledMode->m.mode to the active
+  // mode here while keeping POSSIBLE as {NONE, SINK}.
+  c2_status_t querySupportedValues(
+      std::vector<C2FieldSupportedValuesQuery>& fields,
+      c2_blocking_t mayBlock) const {
+    c2_status_t err = C2InterfaceHelper::querySupportedValues(fields, mayBlock);
+    if (err != C2_OK) {
+      return err;
+    }
+    Lock l = lock();
+    if (!mTunneledMode) {
+      return C2_OK;
+    }
+    const C2ParamField modeField =
+        C2ParamField::Make(*mTunneledMode, mTunneledMode->m.mode);
+    const C2PortTunneledModeTuning::Struct::mode_t currentMode =
+        mTunneledMode->m.mode;
+    l.unlock();
+    for (C2FieldSupportedValuesQuery& query : fields) {
+      if (query.status == C2_OK &&
+          query.type() == C2FieldSupportedValuesQuery::CURRENT &&
+          query.field() == modeField) {
+        query.values = C2FieldSupportedValues(false, {currentMode});
+      }
+    }
+    return C2_OK;
+  }
+
+  // Updates both the reported mode and its CURRENT supported values through
+  // C2InterfaceHelper::config(); do not hold IntfImpl::Lock across this call.
+  c2_status_t setSinkMode(bool sink) {
+    std::unique_ptr<C2PortTunneledModeTuning::output> param =
+        C2PortTunneledModeTuning::output::AllocUnique(
+            0u,
+            sink ? C2PortTunneledModeTuning::Struct::SINK
+                 : C2PortTunneledModeTuning::Struct::NONE,
+            C2PortTunneledModeTuning::Struct::REALTIME, std::vector<int32_t>{});
+    if (!param) {
+      return C2_NO_MEMORY;
+    }
+    gAllowInternalTunneledModeChange = true;
+    std::vector<std::unique_ptr<C2SettingResult>> failures;
+    c2_status_t err = config({param.get()}, C2_MAY_BLOCK, &failures);
+    gAllowInternalTunneledModeChange = false;
+    return err;
+  }
+#endif
 
   static C2R SizeSetter(bool mayBlock,
                         const C2P<C2StreamPictureSizeInfo::output>& oldMe,
@@ -358,6 +450,9 @@ class C2CuttlefishHevcDec::IntfImpl : public SimpleInterface<void>::BaseParams {
   std::shared_ptr<C2StreamColorAspectsTuning::output> mDefaultColorAspects;
   std::shared_ptr<C2StreamColorAspectsInfo::output> mColorAspects;
   std::shared_ptr<C2StreamPixelFormatInfo::output> mPixelFormat;
+#ifdef CUTTLEFISH_C2_SINK_MODE
+  std::shared_ptr<C2PortTunneledModeTuning::output> mTunneledMode;
+#endif
 };
 
 static size_t getCpuCoreCount() {
@@ -404,6 +499,196 @@ C2CuttlefishHevcDec::C2CuttlefishHevcDec(
     : C2CuttlefishHevcDec(name, id, std::make_shared<IntfImpl>(helper)) {}
 
 C2CuttlefishHevcDec::~C2CuttlefishHevcDec() { onRelease(); }
+
+c2_status_t C2CuttlefishHevcDec::setSinkOutput(SinkResolver resolveSink) {
+#ifdef CUTTLEFISH_C2_SINK_MODE
+  SinkOutput old;
+  {
+    std::lock_guard<std::mutex> lock(mSinkLock);
+    if (mRunning || mReleased) {
+      return C2_BAD_STATE;
+    }
+    std::optional<SinkOutput> sink = resolveSink ? resolveSink() : std::nullopt;
+    if (!sink || !sink->queue) {
+      return C2_BAD_VALUE;
+    }
+    c2_status_t err = mIntf->setSinkMode(true);
+    if (err != C2_OK) {
+      return err;
+    }
+    old = std::exchange(mSinkOutput, std::move(*sink));
+  }
+  // `old` (and the sink it holds) is released outside mSinkLock.
+  return C2_OK;
+#else
+  std::lock_guard<std::mutex> lock(mSinkLock);
+  (void)mReleased;
+  (void)resolveSink;
+  return C2_OMITTED;
+#endif
+}
+
+void C2CuttlefishHevcDec::clearSinkOutput() {
+  SinkOutput old;
+  {
+    std::lock_guard<std::mutex> lock(mSinkLock);
+    old = std::exchange(mSinkOutput, {});
+#ifdef CUTTLEFISH_C2_SINK_MODE
+    (void)mIntf->setSinkMode(false);
+#endif
+  }
+  // `old` (and the sink it holds) is released outside mSinkLock.
+}
+
+void C2CuttlefishHevcDec::abortSinkWait() {
+  mSinkEpoch.fetch_add(1, std::memory_order_acq_rel);
+  std::function<void()> wake;
+  {
+    std::lock_guard<std::mutex> lock(mSinkLock);
+    wake = mSinkOutput.wake;
+  }
+  if (wake) {
+    wake();
+  }
+}
+
+bool C2CuttlefishHevcDec::shouldAbortSinkWait(uint64_t sinkEpoch) const {
+  return mSinkStopDepth.load(std::memory_order_acquire) != 0 ||
+         mSinkEpoch.load(std::memory_order_acquire) != sinkEpoch;
+}
+
+C2CuttlefishHevcDec::SinkOutput C2CuttlefishHevcDec::getSinkOutput() {
+  std::lock_guard<std::mutex> lock(mSinkLock);
+  return mSinkOutput;
+}
+
+c2_status_t C2CuttlefishHevcDec::queue_nb(
+    std::list<std::unique_ptr<C2Work>>* const items) {
+  if (!items) {
+    return C2_BAD_VALUE;
+  }
+  std::lock_guard<std::mutex> epochLock(mWorkEpochLock);
+  const uint64_t epoch = mSinkEpoch.load(std::memory_order_acquire);
+  {
+    std::lock_guard<std::mutex> lock(mSinkLock);
+    for (const std::unique_ptr<C2Work>& work : *items) {
+      if (work) {
+        mFrameSinkEpochs[work.get()] = epoch;
+      }
+    }
+  }
+  c2_status_t err = SimpleC2Component::queue_nb(items);
+  if (err != C2_OK) {
+    std::lock_guard<std::mutex> lock(mSinkLock);
+    for (const std::unique_ptr<C2Work>& work : *items) {
+      if (work) {
+        mFrameSinkEpochs.erase(work.get());
+      }
+    }
+  }
+  return err;
+}
+
+c2_status_t C2CuttlefishHevcDec::drain_nb(drain_mode_t mode) {
+  std::lock_guard<std::mutex> epochLock(mWorkEpochLock);
+  mDrainSinkEpoch.store(mSinkEpoch.load(std::memory_order_acquire),
+                        std::memory_order_release);
+  return SimpleC2Component::drain_nb(mode);
+}
+
+c2_status_t C2CuttlefishHevcDec::flush_sm(
+    flush_mode_t mode, std::list<std::unique_ptr<C2Work>>* const flushedWork) {
+  std::list<std::unique_ptr<C2Work>> batch;
+  std::function<void()> wake;
+  c2_status_t err;
+  {
+    std::lock_guard<std::mutex> epochLock(mWorkEpochLock);
+    err = SimpleC2Component::flush_sm(mode, &batch);
+    if (err == C2_OK) {
+      mSinkEpoch.fetch_add(1, std::memory_order_acq_rel);
+      std::lock_guard<std::mutex> lock(mSinkLock);
+      for (const std::unique_ptr<C2Work>& work : batch) {
+        if (work) {
+          mFrameSinkEpochs.erase(work.get());
+        }
+      }
+      wake = mSinkOutput.wake;
+    }
+  }
+  if (flushedWork) {
+    flushedWork->splice(flushedWork->end(), batch);
+  }
+  if (wake) {
+    wake();
+  }
+  return err;
+}
+
+c2_status_t C2CuttlefishHevcDec::start() {
+  // Marked running before the base start() accepts work, so that a concurrent
+  // setSinkOutput() can't switch to SINK mode mid-stream. A failed start()
+  // rolls back only what this call set: start() on a running decoder fails
+  // with C2_BAD_STATE but leaves it running.
+  bool wasRunning;
+  {
+    std::lock_guard<std::mutex> lock(mSinkLock);
+    wasRunning = std::exchange(mRunning, true);
+  }
+  c2_status_t err = SimpleC2Component::start();
+  if (err != C2_OK && !wasRunning) {
+    std::lock_guard<std::mutex> lock(mSinkLock);
+    mRunning = false;
+  }
+  return err;
+}
+
+c2_status_t C2CuttlefishHevcDec::stop() {
+  mSinkStopDepth.fetch_add(1, std::memory_order_acq_rel);
+  abortSinkWait();
+  c2_status_t err = SimpleC2Component::stop();
+  if (err != C2_BAD_STATE) {
+    std::lock_guard<std::mutex> lock(mSinkLock);
+    mRunning = false;
+    mFrameSinkEpochs.clear();
+  }
+  mSinkStopDepth.fetch_sub(1, std::memory_order_acq_rel);
+  return err;
+}
+
+c2_status_t C2CuttlefishHevcDec::reset() {
+  mSinkStopDepth.fetch_add(1, std::memory_order_acq_rel);
+  abortSinkWait();
+  c2_status_t err = SimpleC2Component::reset();
+  {
+    std::lock_guard<std::mutex> lock(mSinkLock);
+    mRunning = false;
+    mFrameSinkEpochs.clear();
+  }
+  mSinkStopDepth.fetch_sub(1, std::memory_order_acq_rel);
+  clearSinkOutput();
+  return err;
+}
+
+c2_status_t C2CuttlefishHevcDec::release() {
+  {
+    std::lock_guard<std::mutex> lock(mSinkLock);
+    mReleased = true;
+  }
+  // SimpleC2Component::release() neither clears mWorkQueue nor changes
+  // mExecState, so kWhatProcess items queued ahead of kWhatRelease still run
+  // on mLooper. Keeping mSinkStopDepth non-zero aborts all sink waits for the
+  // rest of this component's lifetime.
+  mSinkStopDepth.fetch_add(1, std::memory_order_acq_rel);
+  abortSinkWait();
+  c2_status_t err = SimpleC2Component::release();
+  {
+    std::lock_guard<std::mutex> lock(mSinkLock);
+    mRunning = false;
+    mFrameSinkEpochs.clear();
+  }
+  clearSinkOutput();
+  return err;
+}
 
 c2_status_t C2CuttlefishHevcDec::onInit() {
   status_t err = initDecoder();
@@ -814,7 +1099,12 @@ void fillEmptyWork(const std::unique_ptr<C2Work>& work) {
 }
 
 void C2CuttlefishHevcDec::finishWork(uint64_t index,
-                                     const std::unique_ptr<C2Work>& work) {
+                                     const std::unique_ptr<C2Work>& work,
+                                     uint64_t sinkEpoch) {
+  if (SinkOutput sink = getSinkOutput(); sink.queue) {
+    finishWorkToSink(sink, index, work, sinkEpoch);
+    return;
+  }
   std::shared_ptr<C2Buffer> buffer =
       createGraphicBuffer(std::move(mOutBlock), C2Rect(mWidth, mHeight));
   mOutBlock = nullptr;
@@ -878,6 +1168,60 @@ void C2CuttlefishHevcDec::finishWork(uint64_t index,
   }
 }
 
+void C2CuttlefishHevcDec::finishWorkToSink(const SinkOutput& sink,
+                                           uint64_t index,
+                                           const std::unique_ptr<C2Work>& work,
+                                           uint64_t sinkEpoch) {
+  // The sink takes no pixels, so the output block is kept for the next frame.
+  // Frames decoded from decode-only (FLAG_DROP_FRAME) input or after an abort
+  // are not queued into the sink; their work still completes without output
+  // buffers.
+  const auto shouldAbort = [this, sinkEpoch] {
+    return shouldAbortSinkWait(sinkEpoch);
+  };
+  auto toSink = [sink, shouldAbort](const std::unique_ptr<C2Work>& done) {
+    if (!(done->input.flags & C2FrameData::FLAG_DROP_FRAME) && !shouldAbort()) {
+      sink.queue(done->input.ordinal.frameIndex.peeku(),
+                 done->input.ordinal.timestamp.peekll(), false, shouldAbort);
+    }
+    done->worklets.front()->output.flags = (C2FrameData::flags_t)0;
+    done->worklets.front()->output.buffers.clear();
+    done->worklets.front()->output.ordinal = done->input.ordinal;
+    done->workletsProcessed = 1u;
+    done->result = C2_OK;
+  };
+  if (work && c2_cntr64_t(index) == work->input.ordinal.frameIndex) {
+    if (work->input.flags & C2FrameData::FLAG_END_OF_STREAM) {
+      // The EOS work itself completes in finishEmptyWork() once drained.
+      if (!(work->input.flags & C2FrameData::FLAG_DROP_FRAME) &&
+          !shouldAbort()) {
+        sink.queue(work->input.ordinal.frameIndex.peeku(),
+                   work->input.ordinal.timestamp.peekll(), false, shouldAbort);
+      }
+    } else {
+      toSink(work);
+    }
+  } else {
+    finish(index, toSink);
+  }
+}
+
+void C2CuttlefishHevcDec::finishEmptyWork(const std::unique_ptr<C2Work>& work,
+                                          bool endOfStreamDrain,
+                                          uint64_t sinkEpoch) {
+  fillEmptyWork(work);
+  if (endOfStreamDrain &&
+      (work->input.flags & C2FrameData::FLAG_END_OF_STREAM)) {
+    const auto shouldAbort = [this, sinkEpoch] {
+      return shouldAbortSinkWait(sinkEpoch);
+    };
+    if (SinkOutput sink = getSinkOutput(); sink.queue && !shouldAbort()) {
+      sink.queue(work->input.ordinal.frameIndex.peeku(),
+                 work->input.ordinal.timestamp.peekll(), true, shouldAbort);
+    }
+  }
+}
+
 c2_status_t C2CuttlefishHevcDec::ensureDecoderState(
     const std::shared_ptr<C2BlockPool>& pool) {
   if (!mDecHandle) {
@@ -912,6 +1256,15 @@ c2_status_t C2CuttlefishHevcDec::ensureDecoderState(
 // TODO: verify if the decoder sent back all frames
 void C2CuttlefishHevcDec::process(const std::unique_ptr<C2Work>& work,
                                   const std::shared_ptr<C2BlockPool>& pool) {
+  uint64_t sinkEpoch = mSinkEpoch.load(std::memory_order_acquire);
+  if (work) {
+    std::lock_guard<std::mutex> lock(mSinkLock);
+    auto it = mFrameSinkEpochs.find(work.get());
+    if (it != mFrameSinkEpochs.end()) {
+      sinkEpoch = it->second;
+      mFrameSinkEpochs.erase(it);
+    }
+  }
   // Initialize output work
   work->result = C2_OK;
   work->workletsProcessed = 0u;
@@ -1001,7 +1354,7 @@ void C2CuttlefishHevcDec::process(const std::unique_ptr<C2Work>& work,
     } else if (IVD_RES_CHANGED ==
                (ps_decode_op->u4_error_code & IVD_ERROR_MASK)) {
       ALOGV("resolution changed");
-      drainInternal(DRAIN_COMPONENT_NO_EOS, pool, work);
+      drainInternal(DRAIN_COMPONENT_NO_EOS, pool, work, sinkEpoch);
       resetDecoder();
       resetPlugin();
       work->workletsProcessed = 0u;
@@ -1091,7 +1444,7 @@ void C2CuttlefishHevcDec::process(const std::unique_ptr<C2Work>& work,
           return;
         }
       }
-      finishWork(ps_decode_op->u4_ts, work);
+      finishWork(ps_decode_op->u4_ts, work, sinkEpoch);
       configUpdateQueued =
           c2_cntr64_t(ps_decode_op->u4_ts) == work->input.ordinal.frameIndex;
     }
@@ -1110,10 +1463,10 @@ void C2CuttlefishHevcDec::process(const std::unique_ptr<C2Work>& work,
   }
 
   if (eos) {
-    drainInternal(DRAIN_COMPONENT_WITH_EOS, pool, work);
+    drainInternal(DRAIN_COMPONENT_WITH_EOS, pool, work, sinkEpoch);
     mSignalledOutputEos = true;
   } else if (!hasPicture) {
-    fillEmptyWork(work);
+    finishEmptyWork(work, /*endOfStreamDrain=*/false, sinkEpoch);
   } else if (!configUpdateQueued &&
              work->worklets.front()->output.configUpdate.size() > 0) {
     auto fillWork = [&work](const std::unique_ptr<C2Work>& cloneWork) {
@@ -1132,7 +1485,7 @@ void C2CuttlefishHevcDec::process(const std::unique_ptr<C2Work>& work,
 
 c2_status_t C2CuttlefishHevcDec::drainInternal(
     uint32_t drainMode, const std::shared_ptr<C2BlockPool>& pool,
-    const std::unique_ptr<C2Work>& work) {
+    const std::unique_ptr<C2Work>& work, uint64_t sinkEpoch) {
   if (drainMode == NO_DRAIN) {
     ALOGW("drain with NO_DRAIN: no-op");
     return C2_OK;
@@ -1186,12 +1539,12 @@ c2_status_t C2CuttlefishHevcDec::drainInternal(
           return C2_CORRUPTED;
         }
       }
-      if (work) {
-        finishWork(ps_decode_op->u4_ts, work);
+      if (work || getSinkOutput().queue) {
+        finishWork(ps_decode_op->u4_ts, work, sinkEpoch);
       }
     } else {
       if (work) {
-        fillEmptyWork(work);
+        finishEmptyWork(work, drainMode == DRAIN_COMPONENT_WITH_EOS, sinkEpoch);
       }
       break;
     }
@@ -1202,7 +1555,8 @@ c2_status_t C2CuttlefishHevcDec::drainInternal(
 
 c2_status_t C2CuttlefishHevcDec::drain(
     uint32_t drainMode, const std::shared_ptr<C2BlockPool>& pool) {
-  return drainInternal(drainMode, pool, nullptr);
+  return drainInternal(drainMode, pool, nullptr,
+                       mDrainSinkEpoch.load(std::memory_order_acquire));
 }
 
 class C2CuttlefishHevcDecFactory : public C2ComponentFactory {
@@ -1249,7 +1603,7 @@ void RegisterCuttlefishHevcDec(
     const std::shared_ptr<C2ReflectorHelper>& helper) {
   auto factory = CreateCuttlefishHevcFactory(helper);
   auto traits = std::make_shared<C2Component::Traits>();
-  traits->name = "c2.cuttlefish.hevc.decoder";
+  traits->name = kCuttlefishHevcDecName;
   traits->domain = C2Component::DOMAIN_VIDEO;
   traits->kind = C2Component::KIND_DECODER;
   traits->rank = 0x100;
