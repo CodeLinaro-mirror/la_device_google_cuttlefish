@@ -18,7 +18,11 @@
 # arm64 (64-bit only) P3S target for Cuttlefish
 #
 
--include device/google/cuttlefish/vsoc_arm64_pgagnostic/BoardConfig.mk
+# Use 16K P3S kernel prebuilts
+TARGET_KERNEL_ARCH ?= arm64
+SYSTEM_DLKM_SRC ?= kernel/prebuilts/$(TARGET_KERNEL_USE)/$(TARGET_KERNEL_ARCH)/p3s
+TARGET_KERNEL_PATH ?= $(SYSTEM_DLKM_SRC)/kernel-$(TARGET_KERNEL_USE)
+KERNEL_MODULES_PATH ?= \
+    kernel/prebuilts/common-modules/virtual-device/$(TARGET_KERNEL_USE)/$(subst _,-,$(TARGET_KERNEL_ARCH))/p3s
 
-# Boot 4KB userspace on 16KB kernel
-BOARD_KERNEL_CMDLINE += p3s_4k=on
+-include device/google/cuttlefish/vsoc_arm64_pgagnostic/BoardConfig.mk
