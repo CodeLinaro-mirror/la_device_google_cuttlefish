@@ -700,6 +700,10 @@ PRODUCT_PACKAGES += \
 PRODUCT_RELEASE_CONFIG_MAPS += build/release/native_omapi/release_config_map.textproto
 PRODUCT_RELEASE_CONFIG_MAPS += $(wildcard vendor/google_shared/build/release/native_omapi/release_config_map.textproto)
 
+# Select the native Rust OMAPI implementation for Cuttlefish only through the
+# target-isolated RELEASE_NATIVE_OMAPI_CUTTLEFISH flag.
+$(call soong_config_set_bool,omapi,native_omapi,$(RELEASE_NATIVE_OMAPI_CUTTLEFISH))
+
 # Enable ESP image building
 PRODUCT_BUILD_ANDROID_ESP_IMAGE := true
 PRODUCT_PACKAGES += \
