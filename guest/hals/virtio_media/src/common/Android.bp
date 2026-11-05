@@ -25,4 +25,8 @@ cc_library_shared {
         "libbase",
     ],
     export_include_dirs: ["."],
+    cflags: select(soong_config_variable("ANDROID", "board_is_automotive"), {
+        true: ["-DBOARD_IS_AUTOMOTIVE"],
+        default: [],
+    }),
 }
