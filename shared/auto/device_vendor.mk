@@ -179,7 +179,30 @@ PRODUCT_COPY_FILES += \
 endif
 
 # EVS
-# By default, we enable EvsManager and a mock EVS HAL implementation.
+# android.hardware.automotive.evs is deprecated in favor of Camera2 and is no
+# longer part of the framework compatibility matrix from FCM 202704 on
+# (b/575544841). Releases whose board API level is 202704 or newer therefore
+# must not ship the mock EVS HAL, evsmanagerd (which aborts without a HAL) or
+# the CarEvsService sample apps; the Camera2-based SampleRearViewService,
+# enabled through SampleRearViewServiceOverlayCuttleFish, provides the
+# rear-view camera. Builds whose board API level is still 202604 keep the
+# defaults below until their release configuration is bumped. The assignments
+# use := so that products which pre-set these flags before inheriting this
+# file (such as the SDV targets) are covered too. RELEASE_BOARD_API_LEVEL is
+# declared with an empty default and math_gt_or_eq rejects empty input, so
+# an unset value keeps the defaults.
+# TODO(b/582828539): Also disable cardisplayproxyd for board API level 202704
+# or newer once ICarDisplayProxy/default is capped at max-level="202604" and
+# gated in car_generic_system.mk / car_system_image.
+ifneq (,$(RELEASE_BOARD_API_LEVEL))
+ifeq (true,$(call math_gt_or_eq,$(RELEASE_BOARD_API_LEVEL),202704))
+ENABLE_EVS_SERVICE := false
+ENABLE_MOCK_EVSHAL := false
+ENABLE_CAREVSSERVICE_SAMPLE := false
+endif
+endif
+
+# For those builds, we enable EvsManager and a mock EVS HAL implementation.
 # If you want to use your own EVS HAL implementation, please set ENABLE_MOCK_EVSHAL as false
 # and add your HAL implementation to the product.  Please also check init.evs.rc and see how
 # you can configure EvsManager to use your EVS HAL implementation.
@@ -192,8 +215,8 @@ CUSTOMIZE_EVS_SERVICE_PARAMETER := true
 PRODUCT_PACKAGES += android.hardware.automotive.evs-aidl-default-service
 PRODUCT_COPY_FILES += \
     device/google/cuttlefish/shared/auto/evs/init.evs.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.evs.rc
-endif
 BOARD_SEPOLICY_DIRS += device/google/cuttlefish/shared/auto/sepolicy/evs
+endif
 
 BOARD_IS_AUTOMOTIVE := true
 
