@@ -20,8 +20,10 @@ cc_library_static {
     name: "libcodec2_cuttlefish_hevc_dec",
     vendor: true,
 
+    // Soong does not allow select() on defaults; when RELEASE_AIDL_USE_UNFROZEN
+    // is false, c2-V3-ndk compiles against frozen V2 (--previous_api_dir).
     defaults: [
-        "libcodec2-aidl-V2-defaults",
+        "libcodec2-aidl-V3-defaults",
     ],
 
     srcs: [

@@ -19,6 +19,7 @@
 #include <csignal>
 #include <cstring>
 #include <memory>
+#include <string>
 
 #include <android-base/logging.h>
 #include <android/binder_manager.h>
@@ -27,6 +28,12 @@
 #include <minijail.h>
 
 #include "CuttlefishComponentStore.h"
+// TODO(b/579049322): make the presentation HAL unconditional once media.c2 V3
+// and presentation V1 are frozen.
+#ifdef ENABLE_PRESENTATION_HAL
+#include <aidl/android/hardware/media/presentation/IPresentation.h>
+#include "PresentationHal.h"
+#endif
 
 static constexpr char kBaseSeccompPolicyPath[] =
     "/vendor/etc/seccomp_policy/"
@@ -41,9 +48,9 @@ int main(int /* argc */, char** /* argv */) {
   ABinderProcess_startThreadPool();
 
   using namespace ::aidl::android::hardware::media::c2;
-  std::shared_ptr<C2ComponentStore> nativeStore =
+  std::shared_ptr<android::CuttlefishComponentStore> nativeStore =
       std::make_shared<android::CuttlefishComponentStore>();
-  std::shared_ptr<IComponentStore> store =
+  std::shared_ptr<utils::ComponentStore> store =
       ::ndk::SharedRefBase::make<utils::ComponentStore>(nativeStore);
 
   const std::string serviceName =
@@ -57,6 +64,31 @@ int main(int /* argc */, char** /* argv */) {
   }
 
   LOG(INFO) << "Codec2 IComponentStore service registered as \"" << serviceName << "\"";
+
+#ifdef ENABLE_PRESENTATION_HAL
+  // The reference presentation HAL runs in this process so that SINK-mode
+  // decoders in this store can claim FrameSink handles in-process. It is only
+  // built and declared in VINTF when unfrozen AIDL interfaces are enabled.
+  using ::aidl::android::hardware::media::presentation::IPresentation;
+  using ::aidl::android::hardware::media::presentation::PresentationHal;
+  const std::string presentationName =
+      std::string(IPresentation::descriptor) + "/default";
+  if (AServiceManager_isDeclared(presentationName.c_str())) {
+    std::shared_ptr<PresentationHal> presentation =
+        ::ndk::SharedRefBase::make<PresentationHal>();
+    binder_status_t status = AServiceManager_addService(
+        presentation->asBinder().get(), presentationName.c_str());
+    if (status != STATUS_OK) {
+      // Keep serving Codec2 even if the presentation HAL can't be registered.
+      LOG(ERROR) << "Cannot register presentation service with instance name \""
+                 << presentationName << "\".";
+    } else {
+      LOG(INFO) << "Presentation service registered as \"" << presentationName
+                << "\"";
+    }
+  }
+#endif
+
   ABinderProcess_joinThreadPool();
   return EXIT_FAILURE;
 }

@@ -314,6 +314,9 @@ PRODUCT_PACKAGES += \
 
 #
 # Codec2 AIDL HAL
+# The service also hosts the reference presentation AIDL HAL
+# (android.hardware.media.presentation) when RELEASE_AIDL_USE_UNFROZEN is true.
+# TODO(b/579049322): update once media.c2 V3 and presentation V1 are frozen.
 #
 PRODUCT_PACKAGES += \
     android.hardware.media.c2-service-cuttlefish
