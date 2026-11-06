@@ -265,7 +265,7 @@ std::string StrForInstance(const std::string& prefix, int num) {
 // further uses of the config should happen through the singleton
 vsoc::CuttlefishConfig InitializeCuttlefishConfiguration(
     const cvd::BootImageUnpacker& boot_image_unpacker,
-    const cvd::FetcherConfig& fetcher_config) {
+    const cvd::FetcherConfigs& fetcher_configs) {
   // At most one streamer can be started.
   CHECK(NumStreamers() <= 1);
 
@@ -296,7 +296,7 @@ vsoc::CuttlefishConfig InitializeCuttlefishConfiguration(
   tmp_config_obj.set_gdb_flag(FLAGS_qemu_gdb);
   std::vector<std::string> adb = android::base::Split(FLAGS_adb_mode, ",");
   tmp_config_obj.set_adb_mode(std::set<std::string>(adb.begin(), adb.end()));
-  std::string discovered_kernel = fetcher_config.FindCvdFileWithSuffix(kKernelDefaultPath);
+  std::string discovered_kernel = fetcher_configs.ForInstance(0).FindCvdFileWithSuffix(kKernelDefaultPath);
   std::string foreign_kernel = FLAGS_kernel_path.size() ? FLAGS_kernel_path : discovered_kernel;
   if (foreign_kernel.size()) {
     tmp_config_obj.set_kernel_image_path(foreign_kernel);
@@ -329,7 +329,7 @@ vsoc::CuttlefishConfig InitializeCuttlefishConfiguration(
   tmp_config_obj.set_ramdisk_image_path(ramdisk_path);
   tmp_config_obj.set_vendor_ramdisk_image_path(vendor_ramdisk_path);
 
-  std::string discovered_ramdisk = fetcher_config.FindCvdFileWithSuffix(kInitramfsImg);
+  std::string discovered_ramdisk = fetcher_configs.ForInstance(0).FindCvdFileWithSuffix(kInitramfsImg);
   std::string foreign_ramdisk = FLAGS_initramfs_path.size () ? FLAGS_initramfs_path : discovered_ramdisk;
   if (foreign_kernel.size() && !foreign_ramdisk.size()) {
     // If there's a kernel that's passed in without an initramfs, that implies
@@ -825,7 +825,7 @@ bool CreateCompositeDisk(const vsoc::CuttlefishConfig& config,
 #endif
 
 const vsoc::CuttlefishConfig* InitFilesystemAndCreateConfig(
-    int* argc, char*** argv, cvd::FetcherConfig fetcher_config) {
+    int* argc, char*** argv, cvd::FetcherConfigs fetcher_configs) {
   if (!ParseCommandLineFlags(argc, argv)) {
     LOG(ERROR) << "Failed to parse command arguments";
     exit(AssemblerExitCodes::kArgumentParsingError);
@@ -861,7 +861,7 @@ const vsoc::CuttlefishConfig* InitFilesystemAndCreateConfig(
     // SaveConfig line below. Don't launch cuttlefish subprocesses between these
     // two operations, as those will assume they can read the config object from
     // disk.
-    auto config = InitializeCuttlefishConfiguration(*boot_img_unpacker, fetcher_config);
+    auto config = InitializeCuttlefishConfiguration(*boot_img_unpacker, fetcher_configs);
     std::set<std::string> preserving;
     if (FLAGS_resume && ShouldCreateAllCompositeDisks(config)) {
       LOG(WARNING) << "Requested resuming a previous session (the default behavior) "
@@ -966,9 +966,9 @@ const vsoc::CuttlefishConfig* InitFilesystemAndCreateConfig(
   // boot ramdisk. If a kernel IS provided with no initramfs, it is safe to
   // safe to assume that the kernel was built with no modules and expects no
   // modules for cf to run properly.
-  std::string discovered_kernel = fetcher_config.FindCvdFileWithSuffix(kKernelDefaultPath);
+  std::string discovered_kernel = fetcher_configs.ForInstance(0).FindCvdFileWithSuffix(kKernelDefaultPath);
   std::string foreign_kernel = FLAGS_kernel_path.size() ? FLAGS_kernel_path : discovered_kernel;
-  std::string discovered_ramdisk = fetcher_config.FindCvdFileWithSuffix(kInitramfsImg);
+  std::string discovered_ramdisk = fetcher_configs.ForInstance(0).FindCvdFileWithSuffix(kInitramfsImg);
   std::string foreign_ramdisk = FLAGS_initramfs_path.size () ? FLAGS_initramfs_path : discovered_ramdisk;
   if(!foreign_kernel.size() || foreign_ramdisk.size()) {
     const std::string& vendor_ramdisk_path =
@@ -1029,8 +1029,8 @@ const vsoc::CuttlefishConfig* InitFilesystemAndCreateConfig(
     }
   }
 
-  if (SuperImageNeedsRebuilding(fetcher_config, *config)) {
-    if (!RebuildSuperImage(fetcher_config, *config, FLAGS_super_image)) {
+  if (SuperImageNeedsRebuilding(fetcher_configs.ForInstance(0), *config)) {
+    if (!RebuildSuperImage(fetcher_configs.ForInstance(0), *config, FLAGS_super_image)) {
       LOG(ERROR) << "Super image rebuilding requested but could not be completed.";
       exit(cvd::kCuttlefishConfigurationInitError);
     }
