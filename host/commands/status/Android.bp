@@ -14,7 +14,7 @@
 // limitations under the License.
 
 cc_binary_host {
-    name: "cvd_host_bugreport",
+    name: "cvd_internal_status",
     srcs: [
         "main.cc",
     ],
@@ -22,7 +22,6 @@ cc_binary_host {
         "libbase",
         "libcuttlefish_fs",
         "libcuttlefish_utils",
-        "libziparchive",
     ],
     static_libs: [
         "libcuttlefish_host_config",
