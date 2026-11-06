@@ -30,26 +30,35 @@
 
 cvd::FetcherConfig AvailableFilesReport() {
   std::string current_directory = cvd::AbsolutePath(cvd::CurrentDirectory());
+  cvd::FetcherConfig config;
+
   if (cvd::FileExists(current_directory + "/fetcher_config.json")) {
-    cvd::FetcherConfig config;
     config.LoadFromFile(current_directory + "/fetcher_config.json");
+    return config;
+  }
+
+  // If needed check if `fetch_config.json` exists inside the $HOME directory.
+  // `assemble_cvd` will perform a similar check.
+  std::string home_directory =
+      cvd::StringFromEnv("HOME", cvd::CurrentDirectory());
+  std::string fetcher_config_path = home_directory + "/fetcher_config.json";
+  if (cvd::FileExists(fetcher_config_path)) {
+    config.LoadFromFile(fetcher_config_path);
     return config;
   }
 
   std::set<std::string> files;
 
-  std::string psuedo_fetcher_dir =
-      cvd::StringFromEnv("ANDROID_HOST_OUT",
-                         cvd::StringFromEnv("HOME", current_directory));
-  std::string psuedo_fetcher_config =
-      psuedo_fetcher_dir + "/launcher_pseudo_fetcher_config.json";
-  files.insert(psuedo_fetcher_config);
+  std::string pseudo_fetcher_dir = cvd::StringFromEnv(
+      "ANDROID_HOST_OUT", cvd::StringFromEnv("HOME", current_directory));
+  std::string pseudo_fetcher_config =
+      pseudo_fetcher_dir + "/launcher_pseudo_fetcher_config.json";
+  files.insert(pseudo_fetcher_config);
 
-  cvd::FetcherConfig config;
   config.RecordFlags();
   for (const auto& file : files) {
     config.add_cvd_file(cvd::CvdFile(cvd::FileSource::LOCAL_FILE, "", "", file));
   }
-  config.SaveToFile(psuedo_fetcher_config);
+  config.SaveToFile(pseudo_fetcher_config);
   return config;
 }
