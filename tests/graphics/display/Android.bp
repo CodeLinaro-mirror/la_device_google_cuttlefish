@@ -129,6 +129,33 @@ java_test_host {
 }
 
 java_test_host {
+    name: "CfVkmsVsScreenCaptureTest",
+    defaults: [
+        "cuttlefish_host_test_utils_defaults",
+    ],
+    srcs: [
+        "CfVkmsVsScreenCaptureTest.java",
+    ],
+    static_libs: [
+        "CfVkmsTestUtils",
+    ],
+    test_options: {
+        unit_test: false,
+    },
+    test_suites: [
+        "device-tests",
+    ],
+    libs: [
+        "cts-tradefed",
+        "tradefed",
+    ],
+    plugins: [
+        "auto_annotation_plugin",
+    ],
+    test_config_template: "display_config_template.xml",
+}
+
+java_test_host {
     name: "TestEdidZoo",
     defaults: [
         "cuttlefish_host_test_utils_defaults",

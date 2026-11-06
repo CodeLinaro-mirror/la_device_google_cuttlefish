@@ -21,6 +21,7 @@ import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
+import com.android.tradefed.util.RunUtil;
 import java.util.List;
 import org.junit.Assert;
 
@@ -256,21 +257,29 @@ public class CfVkmsTester implements AutoCloseable {
   }
 
   public void waitForUiReady(long timeoutMs) throws Exception {
+    waitForUiReady(device, timeoutMs);
+  }
+
+  public static void waitForUiReady(ITestDevice device, long timeoutMs) throws Exception {
     long startTime = System.currentTimeMillis();
-    boolean ready = false;
     while (System.currentTimeMillis() - startTime < timeoutMs) {
-      CommandResult result = device.executeShellV2Command("dumpsys window");
-      if (result.getStatus() == CommandStatus.SUCCESS && result.getStdout() != null) {
-        String stdout = result.getStdout();
-        if (stdout.contains("mCurrentFocus=Window{")) {
-          ready = true;
-          break;
+      CommandResult animResult = device.executeShellV2Command("getprop init.svc.bootanim");
+      String animState = animResult.getStdout() == null ? "" : animResult.getStdout().trim();
+      boolean bootAnimStopped =
+          animResult.getStatus() == CommandStatus.SUCCESS
+              && ("stopped".equals(animState) || animState.isEmpty());
+      if (bootAnimStopped) {
+        CommandResult result = device.executeShellV2Command("dumpsys window");
+        if (result.getStatus() == CommandStatus.SUCCESS && result.getStdout() != null) {
+          String stdout = result.getStdout();
+          if (stdout.contains("mCurrentFocus=Window{") && !stdout.contains("FallbackHome")) {
+            RunUtil.getDefault().sleep(2000);
+            return;
+          }
         }
       }
-      Thread.sleep(POLL_INTERVAL_MS);
+      RunUtil.getDefault().sleep(POLL_INTERVAL_MS);
     }
-    if (!ready) {
-      throw new Exception("Timed out waiting for UI stack to become ready (window focus active)");
-    }
+    throw new Exception("Timed out waiting for UI stack to become ready (window focus active)");
   }
 }
