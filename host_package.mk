@@ -20,6 +20,7 @@ cvd_host_executables := \
     adb \
     adbshell \
     launch_cvd \
+    build_super_image \
     lpmake \
     lpunpack \
     socket_vsock_proxy \
