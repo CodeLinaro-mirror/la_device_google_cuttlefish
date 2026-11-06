@@ -36,7 +36,7 @@ apex {
     updatable: false,
     device_specific: true,
     binaries: [
-        "android.hardware.automotive.vehicle@V4-cf-service",
+        "android.hardware.automotive.vehicle-service.cf",
     ],
     prebuilts: [
         "com.android.hardware.automotive.vehicle.cf.rc",
