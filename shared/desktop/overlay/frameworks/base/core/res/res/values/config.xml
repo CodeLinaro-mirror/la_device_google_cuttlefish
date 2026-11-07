@@ -22,4 +22,5 @@
   <integer name="config_multiuserMaximumUsers" translatable="false">4</integer>
   <bool name="config_isDesktopModeSupported" translatable="false">true</bool>
   <bool name="config_canInternalDisplayHostDesktops" translatable="false">true</bool>
+  <bool name="config_showHomeBehindDesktop" translatable="false">true</bool>
 </resources>
