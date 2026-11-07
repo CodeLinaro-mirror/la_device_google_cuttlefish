@@ -1,2 +1,10 @@
 # Allow broadcastradio HAL to read mock properties
 get_prop(hal_broadcastradio_default, vendor_broadcastradio_mock_prop)
+
+# The HAL tells the host virtual tuner which station to play, over gRPC on
+# vsock. The host port comes from bootconfig.
+get_prop(hal_broadcastradio_default, vendor_virtual_tuner_port_prop)
+starting_at_board_api(202504, `
+typeattribute hal_broadcastradio_default unconstrained_vsock_violators;
+')
+allow hal_broadcastradio_default self:vsock_socket { create connect getopt setopt getattr read write shutdown };

@@ -1,2 +1,3 @@
 # Broadcastradio HAL
 vendor_public_prop(vendor_broadcastradio_mock_prop)
+vendor_internal_prop(vendor_virtual_tuner_port_prop)

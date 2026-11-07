@@ -110,6 +110,8 @@ PRODUCT_PACKAGES += android.hardware.automotive.remoteaccess@V2-default-service
 
 # Broadcast Radio
 PRODUCT_PACKAGES += android.hardware.broadcastradio-service.default
+# Build the radio HAL with the gRPC client for the host virtual tuner.
+$(call soong_config_set_bool,broadcastradio,virtual_tuner,true)
 
 # IVN HAL
 PRODUCT_PACKAGES += android.hardware.automotive.ivn@V1-default-service
