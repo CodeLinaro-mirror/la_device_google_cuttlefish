@@ -1,8 +1,6 @@
 <ExternalCamera>
     <Provider>
-        <ignore> <!-- Internal video devices to be ignored by external camera HAL -->
-            <id>0</id> <!-- No leading/trailing spaces -->
-        </ignore>
+        <ignore/>
     </Provider>
     <!-- See ExternalCameraUtils.cpp for default values of Device configurations below -->
     <Device>
