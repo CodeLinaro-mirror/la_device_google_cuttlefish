@@ -409,12 +409,19 @@ std::optional<VkmsTester::DisplayStackGuard> VkmsTester::StopDisplayStack() {
   // configuration, resulting in system instability and flaky tests. By
   // gracefully stopping zygote first, we safely drain the UI framework stack.
   //
+  // Because stopping zygote via `ctl.stop` sets `SVC_DISABLED`, it suppresses
+  // init's `onrestart restart netd` trigger in init.zygote64.rc. We must
+  // explicitly stop and restart `netd` alongside `zygote` so that the new
+  // `system_server` does not collide with one-time `AID_SYSTEM` registration
+  // checks in `netd` (e.g. `DnsResolverService::getUnstableInterface()`).
+  //
   // NOTE: We do not kill `vendor.graphics.allocator`. Native host tests (e.g.
   // VkmsTestHwcWriteback) run multiple test cases in a single process.
   // Bouncing the allocator breaks libui's static Binder cache, causing "-129
   // EX_TRANSACTION_FAILED" on subsequent tests.
-  std::vector<std::string> services = {"zygote_secondary", "zygote", "bootanim",
-                                       "surfaceflinger", "vendor.hwcomposer-3"};
+  std::vector<std::string> services = {
+      "zygote_secondary", "zygote",         "netd",
+      "bootanim",         "surfaceflinger", "vendor.hwcomposer-3"};
   std::vector<std::string> services_to_restart;
 
   for (const auto& service : services) {
