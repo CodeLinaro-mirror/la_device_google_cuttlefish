@@ -35,6 +35,7 @@ python_test_host {
         "audio_stack_inspector_test.py",
     ],
     libs: [
+        "core-python-protos",
         "cuttlefish-audio-stack-inspector",
     ],
     auto_gen_config: true,
