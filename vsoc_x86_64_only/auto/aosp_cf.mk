@@ -36,10 +36,6 @@ endif
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 $(call inherit-product, packages/services/Car/car_product/build/car_generic_system.mk)
 
-# FIXME: generic_system.mk sets 'PRODUCT_ENFORCE_RRO_TARGETS := *'
-#        but this breaks phone_car. So undo it here.
-PRODUCT_ENFORCE_RRO_TARGETS := frameworks-res
-
 PRODUCT_ENFORCE_ARTIFACT_PATH_REQUIREMENTS := true
 
 #
