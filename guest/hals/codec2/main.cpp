@@ -32,6 +32,7 @@
 // and presentation V1 are frozen.
 #ifdef ENABLE_PRESENTATION_HAL
 #include <aidl/android/hardware/media/presentation/IPresentation.h>
+#include "FrameSink.h"
 #include "PresentationHal.h"
 #endif
 
@@ -52,6 +53,41 @@ int main(int /* argc */, char** /* argv */) {
       std::make_shared<android::CuttlefishComponentStore>();
   std::shared_ptr<utils::ComponentStore> store =
       ::ndk::SharedRefBase::make<utils::ComponentStore>(nativeStore);
+
+#ifdef ENABLE_PRESENTATION_HAL
+  // SINK output (IComponent.configureVideoSink()) into the reference
+  // presentation session in this process: Claim() atomically consumes an
+  // unclaimed FrameSink handle allocated by createStream().
+  // TODO(b/579049322): make unconditional once media.c2 V3 and presentation V1
+  // are frozen.
+  using ::aidl::android::hardware::media::presentation::FrameSink;
+  store->setVideoSinkConfigurator(
+      [nativeStore](const std::shared_ptr<C2Component>& component,
+                    const std::shared_ptr<IComponent>& /*aidlComponent*/,
+                    const native_handle_t* handle) -> c2_status_t {
+        return nativeStore->configureVideoSink(
+            component,
+            [handle]()
+                -> std::optional<android::CuttlefishComponentStore::VideoSink> {
+              std::shared_ptr<FrameSink> sink = FrameSink::Claim(handle);
+              if (!sink) {
+                return std::nullopt;
+              }
+              return android::CuttlefishComponentStore::VideoSink{
+                  .queue =
+                      [sink](uint64_t frameIndex, int64_t timestampUs,
+                             bool endOfStream,
+                             const std::function<bool()>& shouldAbort) {
+                        sink->queueFrame(
+                            static_cast<int64_t>(frameIndex), timestampUs,
+                            endOfStream ? FrameSink::FLAG_END_OF_STREAM : 0u,
+                            shouldAbort);
+                      },
+                  .wake = [sink] { sink->wake(); },
+              };
+            });
+      });
+#endif
 
   const std::string serviceName =
       std::string(IComponentStore::descriptor) + "/default";
