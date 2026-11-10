@@ -231,6 +231,7 @@ PRODUCT_PACKAGES += \
 # Runtime Resource Overlays
 PRODUCT_PACKAGES += \
     cuttlefish_overlay_connectivity \
+    cuttlefish_overlay_connectivity_goog \
     cuttlefish_overlay_frameworks_base_core \
     cuttlefish_overlay_nfc \
     cuttlefish_overlay_nfc_gsi \
@@ -602,7 +603,9 @@ PRODUCT_VENDOR_PROPERTIES += ro.vendor.virtwifi.port=${DEVICE_VIRTWIFI_PORT}
 # Wifi Runtime Resource Overlay
 PRODUCT_PACKAGES += \
     CuttlefishTetheringOverlay \
-    CuttlefishWifiOverlay
+    CuttlefishTetheringOverlayGoogle \
+    CuttlefishWifiOverlay \
+    CuttlefishWifiOverlayGoogle
 
 # Host packages to install
 PRODUCT_HOST_PACKAGES += socket_vsock_proxy
