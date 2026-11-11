@@ -21,7 +21,7 @@ use kmr_crypto_boring::rng::BoringRng;
 use kmr_ta::device::{
     BootloaderDone, CsrSigningAlgorithm, Implementation, TrustedPresenceUnsupported,
 };
-use kmr_ta::{HardwareInfo, KeyMintTa, RpcInfo};
+use kmr_ta::{HardwareInfo, KeyMintTa, RpcInfo, RpcInfoV3};
 use kmr_ta_nonsecure::{boringssl_crypto_impls, rpc, soft};
 use kmr_wire::keymint::SecurityLevel;
 use kmr_wire::rpc::MINIMUM_SUPPORTED_KEYS_IN_CSR;
@@ -65,20 +65,12 @@ pub unsafe fn ta_main(
     };
 
     let rpc_sign_algo = CsrSigningAlgorithm::EdDSA;
-    #[cfg(rkp_v4)]
-    let rpc_info = RpcInfo::V4(kmr_ta::RpcInfoV4 {
+    let rpc_info_v3 = RpcInfoV3 {
         author_name: "Google",
         unique_id: "Cuttlefish KeyMint TA",
         fused: false,
         supported_num_of_keys_in_csr: MINIMUM_SUPPORTED_KEYS_IN_CSR,
-    });
-    #[cfg(not(rkp_v4))]
-    let rpc_info = RpcInfo::V3(kmr_ta::RpcInfoV3 {
-        author_name: "Google",
-        unique_id: "Cuttlefish KeyMint TA",
-        fused: false,
-        supported_num_of_keys_in_csr: MINIMUM_SUPPORTED_KEYS_IN_CSR,
-    });
+    };
 
     let sdd_mgr: Option<Box<dyn kmr_common::keyblob::SecureDeletionSecretManager>> =
         match sdd::HostSddManager::new(&mut BoringRng) {
@@ -132,7 +124,7 @@ pub unsafe fn ta_main(
     // disabled) and V6 (the development version, used when unfrozen interfaces are enabled).
     config.allowed_aidl_versions =
         vec![kmr_ta::KeyMintHalVersion::V5, kmr_ta::KeyMintHalVersion::V6];
-    let mut ta = KeyMintTa::new_with_config(hw_info, rpc_info, imp, dev, config);
+    let mut ta = KeyMintTa::new_with_config(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev, config);
 
     run_ta_loop(infile, outfile, snapshot_socket, kmr_wire::DEFAULT_MAX_SIZE, |req| {
         ta.process(req)

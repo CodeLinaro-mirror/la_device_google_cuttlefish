@@ -47,10 +47,6 @@ rust_library_host {
     name: "libkmr_cf",
     srcs: ["lib.rs"],
     crate_name: "kmr_cf",
-    cfgs: select(release_flag("RELEASE_AIDL_USE_UNFROZEN"), {
-        true: ["rkp_v4"],
-        default: [],
-    }),
     rustlibs: [
         "libhex",
         "libkmr_common",
@@ -87,10 +83,6 @@ rust_ffi_host {
 rust_test_host {
     name: "libkmr_cf_test",
     srcs: ["lib.rs"],
-    cfgs: select(release_flag("RELEASE_AIDL_USE_UNFROZEN"), {
-        true: ["rkp_v4"],
-        default: [],
-    }),
     rustlibs: [
         "libhex",
         "libkmr_common",
