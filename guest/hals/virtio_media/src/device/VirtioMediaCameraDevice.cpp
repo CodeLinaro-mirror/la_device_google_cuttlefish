@@ -383,11 +383,13 @@ status_t VirtioMediaCameraDevice::initAvailableCapabilities(
         ANDROID_REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE);
   }
 
+#ifndef BOARD_IS_AUTOMOTIVE
   availableCapabilities.push_back(
       ANDROID_REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR);
   availableCapabilities.push_back(
       ANDROID_REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING);
   availableCapabilities.push_back(ANDROID_REQUEST_AVAILABLE_CAPABILITIES_RAW);
+#endif
 
   if (!availableCapabilities.empty()) {
     UPDATE(ANDROID_REQUEST_AVAILABLE_CAPABILITIES, availableCapabilities.data(),
@@ -400,7 +402,11 @@ status_t VirtioMediaCameraDevice::initAvailableCapabilities(
 status_t VirtioMediaCameraDevice::initDefaultCharsKeys(
     ::android::hardware::camera::common::V1_0::helper::CameraMetadata*
         metadata) {
+#ifdef BOARD_IS_AUTOMOTIVE
+  const uint8_t hardware_level = ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED;
+#else
   const uint8_t hardware_level = ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL_FULL;
+#endif
 
   UPDATE(ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL, &hardware_level, 1);
 
@@ -442,7 +448,11 @@ status_t VirtioMediaCameraDevice::initDefaultCharsKeys(
   UPDATE(ANDROID_EDGE_AVAILABLE_EDGE_MODES, &edgeMode, 1);
 
   // android.flash
+#ifdef BOARD_IS_AUTOMOTIVE
+  const uint8_t flashInfo = ANDROID_FLASH_INFO_AVAILABLE_FALSE;
+#else
   const uint8_t flashInfo = ANDROID_FLASH_INFO_AVAILABLE_TRUE;
+#endif
   UPDATE(ANDROID_FLASH_INFO_AVAILABLE, &flashInfo, 1);
 
   // android.hotPixel

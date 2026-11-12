@@ -15,13 +15,18 @@
  */
 
 #pragma once
+#include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include <C2Component.h>
 #include <C2ComponentFactory.h>
 #include <C2Config.h>
+#include <android-base/thread_annotations.h>
 #include <util/C2InterfaceHelper.h>
 
 namespace android {
@@ -33,6 +38,31 @@ class CuttlefishComponentStore : public C2ComponentStore {
 
   void registerCodec(std::shared_ptr<const C2Component::Traits> traits,
                      std::shared_ptr<C2ComponentFactory> factory);
+
+  /**
+   * Receives a decoder's output frames in SINK mode: `queue` blocks on sink
+   * backpressure until space opens or `shouldAbort` returns true; `wake`
+   * unblocks an in-flight `queue` call on flush, stop, reset, or release.
+   */
+  struct VideoSink {
+    std::function<void(uint64_t frameIndex, int64_t timestampUs,
+                       bool endOfStream,
+                       const std::function<bool()>& shouldAbort)>
+        queue;
+    std::function<void()> wake;
+  };
+  using VideoSinkResolver = std::function<std::optional<VideoSink>()>;
+
+  /**
+   * Puts a component created by this store into SINK mode using the sink
+   * returned by `resolveSink` (invoked only after checking SINK support and
+   * component state). Returns C2_OMITTED for components without SINK mode (or
+   * not created by this store), C2_BAD_STATE if the component is running or
+   * released, and C2_BAD_VALUE if `resolveSink` returns std::nullopt without
+   * disturbing any sink already configured.
+   */
+  c2_status_t configureVideoSink(const std::shared_ptr<C2Component>& component,
+                                 VideoSinkResolver resolveSink);
 
   C2String getName() const override;
   std::vector<std::shared_ptr<const C2Component::Traits>> listComponents()
@@ -73,6 +103,12 @@ class CuttlefishComponentStore : public C2ComponentStore {
   StoreInterface mInterface;
   std::map<C2String, std::shared_ptr<C2ComponentFactory>> mFactories;
   std::vector<std::shared_ptr<const C2Component::Traits>> mTraits;
+
+  // Decoders with SINK support created by this store, by address, so that only
+  // components owned by this store are dispatched in configureVideoSink().
+  std::mutex mDecodersWithSinkSupportLock;
+  std::map<const C2Component*, std::weak_ptr<C2Component>>
+      mDecodersWithSinkSupport GUARDED_BY(mDecodersWithSinkSupportLock);
 };
 
 }  // namespace android

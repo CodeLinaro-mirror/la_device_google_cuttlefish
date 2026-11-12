@@ -19,6 +19,7 @@
 #include <csignal>
 #include <cstring>
 #include <memory>
+#include <string>
 
 #include <android-base/logging.h>
 #include <android/binder_manager.h>
@@ -27,6 +28,13 @@
 #include <minijail.h>
 
 #include "CuttlefishComponentStore.h"
+// TODO(b/579049322): make the presentation HAL unconditional once media.c2 V3
+// and presentation V1 are frozen.
+#ifdef ENABLE_PRESENTATION_HAL
+#include <aidl/android/hardware/media/presentation/IPresentation.h>
+#include "FrameSink.h"
+#include "PresentationHal.h"
+#endif
 
 static constexpr char kBaseSeccompPolicyPath[] =
     "/vendor/etc/seccomp_policy/"
@@ -41,10 +49,45 @@ int main(int /* argc */, char** /* argv */) {
   ABinderProcess_startThreadPool();
 
   using namespace ::aidl::android::hardware::media::c2;
-  std::shared_ptr<C2ComponentStore> nativeStore =
+  std::shared_ptr<android::CuttlefishComponentStore> nativeStore =
       std::make_shared<android::CuttlefishComponentStore>();
-  std::shared_ptr<IComponentStore> store =
+  std::shared_ptr<utils::ComponentStore> store =
       ::ndk::SharedRefBase::make<utils::ComponentStore>(nativeStore);
+
+#ifdef ENABLE_PRESENTATION_HAL
+  // SINK output (IComponent.configureVideoSink()) into the reference
+  // presentation session in this process: Claim() atomically consumes an
+  // unclaimed FrameSink handle allocated by createStream().
+  // TODO(b/579049322): make unconditional once media.c2 V3 and presentation V1
+  // are frozen.
+  using ::aidl::android::hardware::media::presentation::FrameSink;
+  store->setVideoSinkConfigurator(
+      [nativeStore](const std::shared_ptr<C2Component>& component,
+                    const std::shared_ptr<IComponent>& /*aidlComponent*/,
+                    const native_handle_t* handle) -> c2_status_t {
+        return nativeStore->configureVideoSink(
+            component,
+            [handle]()
+                -> std::optional<android::CuttlefishComponentStore::VideoSink> {
+              std::shared_ptr<FrameSink> sink = FrameSink::Claim(handle);
+              if (!sink) {
+                return std::nullopt;
+              }
+              return android::CuttlefishComponentStore::VideoSink{
+                  .queue =
+                      [sink](uint64_t frameIndex, int64_t timestampUs,
+                             bool endOfStream,
+                             const std::function<bool()>& shouldAbort) {
+                        sink->queueFrame(
+                            static_cast<int64_t>(frameIndex), timestampUs,
+                            endOfStream ? FrameSink::FLAG_END_OF_STREAM : 0u,
+                            shouldAbort);
+                      },
+                  .wake = [sink] { sink->wake(); },
+              };
+            });
+      });
+#endif
 
   const std::string serviceName =
       std::string(IComponentStore::descriptor) + "/default";
@@ -57,6 +100,31 @@ int main(int /* argc */, char** /* argv */) {
   }
 
   LOG(INFO) << "Codec2 IComponentStore service registered as \"" << serviceName << "\"";
+
+#ifdef ENABLE_PRESENTATION_HAL
+  // The reference presentation HAL runs in this process so that SINK-mode
+  // decoders in this store can claim FrameSink handles in-process. It is only
+  // built and declared in VINTF when unfrozen AIDL interfaces are enabled.
+  using ::aidl::android::hardware::media::presentation::IPresentation;
+  using ::aidl::android::hardware::media::presentation::PresentationHal;
+  const std::string presentationName =
+      std::string(IPresentation::descriptor) + "/default";
+  if (AServiceManager_isDeclared(presentationName.c_str())) {
+    std::shared_ptr<PresentationHal> presentation =
+        ::ndk::SharedRefBase::make<PresentationHal>();
+    binder_status_t status = AServiceManager_addService(
+        presentation->asBinder().get(), presentationName.c_str());
+    if (status != STATUS_OK) {
+      // Keep serving Codec2 even if the presentation HAL can't be registered.
+      LOG(ERROR) << "Cannot register presentation service with instance name \""
+                 << presentationName << "\".";
+    } else {
+      LOG(INFO) << "Presentation service registered as \"" << presentationName
+                << "\"";
+    }
+  }
+#endif
+
   ABinderProcess_joinThreadPool();
   return EXIT_FAILURE;
 }

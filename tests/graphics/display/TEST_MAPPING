@@ -7,6 +7,9 @@
       "name": "CfVkmsCursorTest"
     },
     {
+      "name": "CfVkmsVsScreenCaptureTest"
+    },
+    {
       "name": "TestEdidZoo"
     }
   ]

@@ -110,6 +110,8 @@ PRODUCT_PACKAGES += android.hardware.automotive.remoteaccess@V2-default-service
 
 # Broadcast Radio
 PRODUCT_PACKAGES += android.hardware.broadcastradio-service.default
+# Build the radio HAL with the gRPC client for the host virtual tuner.
+$(call soong_config_set_bool,broadcastradio,virtual_tuner,true)
 
 # IVN HAL
 PRODUCT_PACKAGES += android.hardware.automotive.ivn@V1-default-service
@@ -145,62 +147,89 @@ include packages/services/Car/car_product/occupant_awareness/OccupantAwareness.m
 BOARD_SEPOLICY_DIRS += packages/services/Car/car_product/occupant_awareness/sepolicy
 
 ENABLE_CARTELEMETRY_SERVICE ?= true
-USE_EMULATED_CAMERA2_HAL_AUTO ?= true
 
+# Whether to enable HAL for emulated camera support. Two APEX variants are
+# installed and selected at boot via the bootconfig property
+# `androidboot.vendor.apex.com.google.emulated.camera.provider.hal`:
+#   - com.google.emulated.camera.provider.hal (guest emulated camera):
+#     HWL emulated camera HAL providing guest-side emulated cameras without
+#     requiring host camera devices. Selected by default when Cuttlefish is
+#     not launched with `--media`.
+#   - com.google.emulated.camera.provider.hal.v4l2 (host emulated camera):
+#     Cuttlefish virtio-media camera HAL interfacing with host-side emulated
+#     cameras (e.g., v4l2_emulated_camera_mplane) surfaced to the guest
+#     through virtio-media and configured via emulated_camera_config.xml.
+#     Selected when Cuttlefish is launched with `--media`.
+USE_EMULATED_CAMERA ?= true
 $(call add_soong_config_namespace,emulated_camera)
-$(call soong_config_set_bool,emulated_camera,use_emulated_camera2_hal_auto,$(USE_EMULATED_CAMERA2_HAL_AUTO))
+$(call soong_config_set_bool,emulated_camera,use_emulated_camera2_hal_auto,$(USE_EMULATED_CAMERA))
 
-# Whether to use the External Camera Provider HAL, which is used to detect V4L2
-# camera devices visible to the guest from the host using virtio-media.
-USE_CAMERA2_V4L2_HAL ?= false
+# Whether to use the External Camera Provider HAL, which interfaces with
+# external physical cameras (e.g., host-side USB cameras) surfaced to the guest
+# through virtio-media. Mutually exclusive with USE_EMULATED_CAMERA; set
+# USE_EMULATED_CAMERA := false when enabling this flag.
+USE_EXT_PHYSICAL_CAMERA ?= false
 
-ifeq ($(USE_EMULATED_CAMERA2_HAL_AUTO), true)
+ifeq ($(USE_EMULATED_CAMERA), true)
 ENABLE_CAMERA_SERVICE := true
+BOARD_SEPOLICY_DIRS += device/google/cuttlefish/shared/auto/sepolicy/camera
+PRODUCT_PACKAGES += \
+    com.google.emulated.camera.provider.hal \
+    com.google.emulated.camera.provider.hal.v4l2
 PRODUCT_SOONG_NAMESPACES += hardware/google/camera/devices/EmulatedCamera
-PRODUCT_PACKAGES += com.google.emulated.camera.provider.hal
-
 PRODUCT_COPY_FILES += \
-frameworks/native/data/etc/android.hardware.camera.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.xml \
-device/google/cuttlefish/shared/auto/camera/ExampleSharedSessionConfiguration.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/shared_session_config.xml
-
-BOARD_SEPOLICY_DIRS += device/google/cuttlefish/shared/auto/sepolicy/camera
-endif
-
-ifeq ($(USE_CAMERA2_V4L2_HAL), true)
+    frameworks/native/data/etc/android.hardware.camera.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.xml \
+    device/google/cuttlefish/shared/auto/camera/emulated_camera_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/external_camera_config.xml \
+    device/google/cuttlefish/shared/auto/camera/ExampleSharedSessionConfiguration.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/shared_session_config.xml
+else ifeq ($(USE_EXT_PHYSICAL_CAMERA), true)
 ENABLE_CAMERA_SERVICE := true
-
-PRODUCT_PACKAGES += android.hardware.camera.provider-V1-external-service
 BOARD_SEPOLICY_DIRS += device/google/cuttlefish/shared/auto/sepolicy/camera
+PRODUCT_PACKAGES += android.hardware.camera.provider-V1-external-service
 DEVICE_MANIFEST_FILE += device/google/cuttlefish/shared/auto/camera/android.hardware.camera.provider-V1-external-service.xml
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.camera.external.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.external.xml \
-    device/google/cuttlefish/shared/auto/camera/emulated_camera_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/external_camera_config.xml \
+    device/google/cuttlefish/shared/auto/camera/external_camera_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/external_camera_config.xml \
     device/google/cuttlefish/shared/auto/camera/ExampleSharedSessionConfiguration.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/shared_session_config.xml
 endif
 
 # EVS
-# By default, we enable EvsManager, a sample EVS app, and a mock EVS HAL implementation.
+# android.hardware.automotive.evs is deprecated in favor of Camera2 and is no
+# longer part of the framework compatibility matrix from FCM 202704 on
+# (b/575544841). Releases whose board API level is 202704 or newer therefore
+# must not ship the mock EVS HAL, evsmanagerd (which aborts without a HAL) or
+# the CarEvsService sample apps; the Camera2-based SampleRearViewService,
+# enabled through SampleRearViewServiceOverlayCuttleFish, provides the
+# rear-view camera. Builds whose board API level is still 202604 keep the
+# defaults below until their release configuration is bumped. The assignments
+# use := so that products which pre-set these flags before inheriting this
+# file (such as the SDV targets) are covered too. RELEASE_BOARD_API_LEVEL is
+# declared with an empty default and math_gt_or_eq rejects empty input, so
+# an unset value keeps the defaults.
+# TODO(b/582828539): Also disable cardisplayproxyd for board API level 202704
+# or newer once ICarDisplayProxy/default is capped at max-level="202604" and
+# gated in car_generic_system.mk / car_system_image.
+ifneq (,$(RELEASE_BOARD_API_LEVEL))
+ifeq (true,$(call math_gt_or_eq,$(RELEASE_BOARD_API_LEVEL),202704))
+ENABLE_EVS_SERVICE := false
+ENABLE_MOCK_EVSHAL := false
+ENABLE_CAREVSSERVICE_SAMPLE := false
+endif
+endif
+
+# For those builds, we enable EvsManager and a mock EVS HAL implementation.
 # If you want to use your own EVS HAL implementation, please set ENABLE_MOCK_EVSHAL as false
 # and add your HAL implementation to the product.  Please also check init.evs.rc and see how
-# you can configure EvsManager to use your EVS HAL implementation.  Similarly, please set
-# ENABLE_SAMPLE_EVS_APP as false if you want to use your own EVS app configuration or own EVS
-# app implementation.
+# you can configure EvsManager to use your EVS HAL implementation.
 ENABLE_EVS_SERVICE ?= true
 ENABLE_MOCK_EVSHAL ?= true
 ENABLE_CAREVSSERVICE_SAMPLE ?= true
-ENABLE_SAMPLE_EVS_APP ?= true
 
 ifeq ($(ENABLE_MOCK_EVSHAL), true)
 CUSTOMIZE_EVS_SERVICE_PARAMETER := true
 PRODUCT_PACKAGES += android.hardware.automotive.evs-aidl-default-service
 PRODUCT_COPY_FILES += \
     device/google/cuttlefish/shared/auto/evs/init.evs.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.evs.rc
-endif
 BOARD_SEPOLICY_DIRS += device/google/cuttlefish/shared/auto/sepolicy/evs
-
-ifeq ($(ENABLE_SAMPLE_EVS_APP), true)
-PRODUCT_COPY_FILES += \
-    device/google/cuttlefish/shared/auto/evs/evs_app_config.json:$(TARGET_COPY_OUT_VENDOR)/etc/automotive/evs/config_override.json
 endif
 
 BOARD_IS_AUTOMOTIVE := true

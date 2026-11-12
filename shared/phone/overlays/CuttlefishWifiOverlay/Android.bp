@@ -24,9 +24,11 @@ runtime_resource_overlay {
     sdk_version: "current",
 }
 
-override_runtime_resource_overlay {
+runtime_resource_overlay {
     name: "CuttlefishWifiOverlayGoogle",
-    base: "CuttlefishWifiOverlay",
+    resource_dirs: ["res"],
+    vendor: true,
+    sdk_version: "current",
     package_name: "com.google.android.wifi.resources.cf",
     target_package_name: "com.google.android.wifi.resources",
 }

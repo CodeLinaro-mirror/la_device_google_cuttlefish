@@ -66,7 +66,6 @@ static const std::set<std::string> kAutomotiveOnlyAidl = {
     "android.frameworks.automotive.telemetry",
     "android.hardware.automotive.audiocontrol",
     "android.hardware.automotive.can",
-    "android.hardware.automotive.evs",
     "android.hardware.broadcastradio",
     "android.hardware.automotive.occupant_awareness",
     "android.hardware.automotive.remoteaccess",
@@ -153,6 +152,8 @@ static const std::set<std::string> kAlwaysMissingAidl = {
     // Removed in b/409403322.
     "android.hardware.health.storage",
     // Deprecated
+    "android.hardware.automotive.evs",
+    "android.hardware.confirmationui",
     "android.hardware.identity",
     "android.hardware.neuralnetworks",
 };

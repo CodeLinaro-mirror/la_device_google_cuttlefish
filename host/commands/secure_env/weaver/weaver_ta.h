@@ -24,9 +24,11 @@ extern "C" {
 // - fd_in: file descriptor for incoming serialized request messages
 // - fd_out: file descriptor for outgoing serialized response messages
 // - storage_path: path to the file used for persistent storage
+// - trm: pointer to a valid `TpmResourceManager`, which must remain valid
+//   for the entire duration of the function execution.
 // - snapshot_fd: file descriptor for a socket used to communicate with the
 //   secure_env suspend-resume handler thread.
-void weaver_ta_main(int fd_in, int fd_out, const char* storage_path,
+void weaver_ta_main(int fd_in, int fd_out, const char* storage_path, void* trm,
                     int snapshot_fd);
 
 #ifdef __cplusplus

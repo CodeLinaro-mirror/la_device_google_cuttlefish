@@ -1894,21 +1894,15 @@ Result<CuttlefishConfig> InitializeCuttlefishConfiguration(
     }
 
     if (vhost_user_vsock_vec[instance_index] == kVhostUserVsockModeAuto) {
-      std::set<Arch> default_on_arch = {Arch::Arm64};
-      if (guest_configs[instance_index].vhost_user_vsock) {
-        instance.set_vhost_user_vsock(true);
-      } else if (tmp_config_obj.vm_manager() == VmmMode::kCrosvm &&
-                 default_on_arch.find(
-                     guest_configs[instance_index].target_arch) !=
-                     default_on_arch.end()) {
-        instance.set_vhost_user_vsock(true);
-      } else {
-        instance.set_vhost_user_vsock(false);
-      }
+      instance.set_vhost_user_vsock(
+          guest_configs[instance_index].vhost_user_vsock ||
+          tmp_config_obj.vm_manager() == VmmMode::kCrosvm ||
+          tmp_config_obj.vm_manager() == VmmMode::kQemu);
     } else if (vhost_user_vsock_vec[instance_index] ==
                kVhostUserVsockModeTrue) {
-      CHECK(tmp_config_obj.vm_manager() == VmmMode::kCrosvm)
-          << "For now, only crosvm supports vhost_user_vsock";
+      CHECK(tmp_config_obj.vm_manager() == VmmMode::kCrosvm ||
+            tmp_config_obj.vm_manager() == VmmMode::kQemu)
+          << "For now, only crosvm and qemu support vhost_user_vsock";
       instance.set_vhost_user_vsock(true);
     } else if (vhost_user_vsock_vec[instance_index] ==
                kVhostUserVsockModeFalse) {

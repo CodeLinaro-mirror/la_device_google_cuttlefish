@@ -24,10 +24,20 @@ cc_binary {
     relative_install_path: "hw",
 
     init_rc: ["android.hardware.media.c2-service-cuttlefish.rc"],
-    vintf_fragments: ["manifest_media_c2_cuttlefish.xml"],
+    // media.c2 V3 and the presentation HAL are unfrozen; declare them only
+    // when unfrozen AIDL interfaces are enabled.
+    // TODO(b/579049322): remove this select and the other
+    // RELEASE_AIDL_USE_UNFROZEN selects below once both are frozen.
+    vintf_fragments: select(release_flag("RELEASE_AIDL_USE_UNFROZEN"), {
+        true: ["manifest_media_c2_cuttlefish_unfrozen.xml"],
+        default: ["manifest_media_c2_cuttlefish.xml"],
+    }),
 
+    // Soong does not allow select() on defaults; when RELEASE_AIDL_USE_UNFROZEN
+    // is false, c2-V3-ndk compiles against frozen V2 (--previous_api_dir) and
+    // serves V2 to match manifest_media_c2_cuttlefish.xml.
     defaults: [
-        "libcodec2-aidl-V2-defaults",
+        "libcodec2-aidl-V3-defaults",
     ],
 
     srcs: [
@@ -39,7 +49,19 @@ cc_binary {
         "libcodec2_cuttlefish_hevc_dec",
     ],
 
+    cflags: select(release_flag("RELEASE_AIDL_USE_UNFROZEN"), {
+        true: ["-DENABLE_PRESENTATION_HAL"],
+        default: [],
+    }),
+
+    static_libs: select(release_flag("RELEASE_AIDL_USE_UNFROZEN"), {
+        // Reference presentation HAL, hosted in this process (see main.cpp).
+        true: ["libpresentationhalimpl"],
+        default: [],
+    }),
+
     shared_libs: [
+        "android.hardware.common-V2-ndk",
         "android.media.swcodec.flags-aconfig-cc",
         "libavservices_minijail",
         "libbase",
@@ -47,9 +69,14 @@ cc_binary {
         "libcodec2_soft_common",
         "libcodec2_vndk",
         "liblog",
+        // Transitive header dependency of android.hardware.media.c2-V3-ndk.
+        "libnativewindow",
         "libsfplugin_ccodec_utils",
         "libstagefright_foundation",
-    ],
+    ] + select(release_flag("RELEASE_AIDL_USE_UNFROZEN"), {
+        true: ["android.hardware.media.presentation-V1-ndk"],
+        default: [],
+    }),
 
     arch: {
         riscv64: {

@@ -231,6 +231,7 @@ PRODUCT_PACKAGES += \
 # Runtime Resource Overlays
 PRODUCT_PACKAGES += \
     cuttlefish_overlay_connectivity \
+    cuttlefish_overlay_connectivity_goog \
     cuttlefish_overlay_frameworks_base_core \
     cuttlefish_overlay_nfc \
     cuttlefish_overlay_nfc_gsi \
@@ -314,6 +315,9 @@ PRODUCT_PACKAGES += \
 
 #
 # Codec2 AIDL HAL
+# The service also hosts the reference presentation AIDL HAL
+# (android.hardware.media.presentation) when RELEASE_AIDL_USE_UNFROZEN is true.
+# TODO(b/579049322): update once media.c2 V3 and presentation V1 are frozen.
 #
 PRODUCT_PACKAGES += \
     android.hardware.media.c2-service-cuttlefish
@@ -402,17 +406,6 @@ ifeq ($(RELEASE_WIDEVINE_OEMCRYPTO_AIDL),true)
 endif
 endif
 endif
-endif
-
-#
-# Confirmation UI HAL
-#
-LOCAL_ENABLE_CONFIRMATIONUI ?= true
-ifeq ($(LOCAL_ENABLE_CONFIRMATIONUI),true)
-ifeq ($(LOCAL_CONFIRMATIONUI_PRODUCT_PACKAGE),)
-    LOCAL_CONFIRMATIONUI_PRODUCT_PACKAGE := com.google.cf.confirmationui
-endif
-PRODUCT_PACKAGES += $(LOCAL_CONFIRMATIONUI_PRODUCT_PACKAGE)
 endif
 
 #
@@ -613,13 +606,12 @@ PRODUCT_VENDOR_PROPERTIES += ro.vendor.virtwifi.port=${DEVICE_VIRTWIFI_PORT}
 # Wifi Runtime Resource Overlay
 PRODUCT_PACKAGES += \
     CuttlefishTetheringOverlay \
-    CuttlefishWifiOverlay
+    CuttlefishTetheringOverlayGoogle \
+    CuttlefishWifiOverlay \
+    CuttlefishWifiOverlayGoogle
 
 # Host packages to install
 PRODUCT_HOST_PACKAGES += socket_vsock_proxy
-
-#for Confirmation UI
-PRODUCT_SOONG_NAMESPACES += vendor/google_devices/common/proprietary/confirmatioui_hal
 
 # Need this so that the application's loop on reading input can be synchronized
 # with HW VSYNC
