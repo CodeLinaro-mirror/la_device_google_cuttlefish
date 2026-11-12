@@ -29,13 +29,27 @@ const SNAPSHOT_SOCKET_MESSAGE_RESUME: u8 = 3;
 
 /// Runs the main loop for a Cuttlefish TA, handling requests and snapshot signals.
 pub fn run_ta_loop<F>(
+    infile: File,
+    outfile: File,
+    snapshot_socket: UnixStream,
+    max_size: usize,
+    mut process: F,
+) where
+    F: FnMut(&[u8]) -> Vec<u8>,
+{
+    run_ta_loop_multi_frame(infile, outfile, snapshot_socket, max_size, |req| vec![process(req)]);
+}
+
+/// Runs the main loop for a Cuttlefish TA where a single request may produce multiple response
+/// frames (e.g. via `kmr_ta::split_rsp`).
+pub fn run_ta_loop_multi_frame<F>(
     mut infile: File,
     mut outfile: File,
     mut snapshot_socket: UnixStream,
     max_size: usize,
     mut process: F,
 ) where
-    F: FnMut(&[u8]) -> Vec<u8>,
+    F: FnMut(&[u8]) -> Vec<Vec<u8>>,
 {
     let mut buf = vec![0u8; max_size];
     loop {
@@ -78,29 +92,30 @@ pub fn run_ta_loop<F>(
 
             // Pass to the TA to process.
             trace!("-> TA: received data: (len={})", req_data.len());
-            let rsp = process(req_data);
-            trace!("<- TA: send data: (len={})", rsp.len());
+            for rsp in process(req_data) {
+                trace!("<- TA: send frame: (len={})", rsp.len());
 
-            // Send the response message down the pipe, as a 4-byte BE length followed by the message.
-            let rsp_len: u32 = match rsp.len().try_into() {
-                Ok(l) => l,
-                Err(_e) => {
-                    error!("FATAL: Response too long (len={})", rsp.len());
+                // Send each response frame down the pipe, as a 4-byte BE length followed by the frame.
+                let rsp_len: u32 = match rsp.len().try_into() {
+                    Ok(l) => l,
+                    Err(_e) => {
+                        error!("FATAL: Response frame too long (len={})", rsp.len());
+                        return;
+                    }
+                };
+                let rsp_len_data = rsp_len.to_be_bytes();
+                if let Err(e) = outfile.write_all(&rsp_len_data[..]) {
+                    error!("FATAL: Failed to write response length to connection: {e:?}");
                     return;
                 }
-            };
-            let rsp_len_data = rsp_len.to_be_bytes();
-            if let Err(e) = outfile.write_all(&rsp_len_data[..]) {
-                error!("FATAL: Failed to write response length to connection: {e:?}");
-                return;
+                if let Err(e) = outfile.write_all(&rsp) {
+                    error!(
+                        "FATAL: Failed to write response data of length {rsp_len} to connection: {e:?}"
+                    );
+                    return;
+                }
+                let _ = outfile.flush();
             }
-            if let Err(e) = outfile.write_all(&rsp) {
-                error!(
-                    "FATAL: Failed to write response data of length {rsp_len} to connection: {e:?}"
-                );
-                return;
-            }
-            let _ = outfile.flush();
 
             continue;
         }

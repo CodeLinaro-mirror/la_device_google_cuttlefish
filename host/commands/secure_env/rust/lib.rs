@@ -26,7 +26,7 @@ use kmr_ta_nonsecure::{boringssl_crypto_impls, rpc, soft};
 use kmr_wire::keymint::SecurityLevel;
 use kmr_wire::rpc::MINIMUM_SUPPORTED_KEYS_IN_CSR;
 use log::{error, info};
-use secure_env_common::run_ta_loop;
+use secure_env_common::run_ta_loop_multi_frame;
 use std::os::fd::AsRawFd;
 
 mod sdd;
@@ -134,7 +134,9 @@ pub unsafe fn ta_main(
         vec![kmr_ta::KeyMintHalVersion::V5, kmr_ta::KeyMintHalVersion::V6];
     let mut ta = KeyMintTa::new_with_config(hw_info, rpc_info, imp, dev, config);
 
-    run_ta_loop(infile, outfile, snapshot_socket, kmr_wire::DEFAULT_MAX_SIZE, |req| {
-        ta.process(req)
+    run_ta_loop_multi_frame(infile, outfile, snapshot_socket, kmr_wire::DEFAULT_MAX_SIZE, |req| {
+        // `process()` never returns empty data, so this can only fail on allocation failure.
+        kmr_ta::split_rsp(&ta.process(req), kmr_wire::DEFAULT_MAX_SIZE)
+            .expect("failed to split TA response")
     });
 }

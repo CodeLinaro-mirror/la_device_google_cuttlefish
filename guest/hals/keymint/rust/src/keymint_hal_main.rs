@@ -28,6 +28,9 @@ static DEVICE_FILE_NAME: &str = "/dev/hvc11";
 /// Name of KeyMint binder device instance.
 static SERVICE_INSTANCE: &str = "default";
 
+/// Maximum total size of a reassembled response from the host TA (128 KiB).
+const MAX_RSP_SIZE: usize = 128 * 1024;
+
 /// Read-write file used for communication with host TA.
 #[derive(Debug)]
 struct FileChannel(std::fs::File);
@@ -36,8 +39,19 @@ impl kmr_hal::SerializedChannel for FileChannel {
     const MAX_SIZE: usize = kmr_wire::DEFAULT_MAX_SIZE;
 
     fn execute(&mut self, serialized_req: &[u8]) -> binder::Result<Vec<u8>> {
-        kmr_hal::write_msg(&mut self.0, serialized_req)?;
-        kmr_hal::read_msg(&mut self.0)
+        // Any failure here can leave part of a response unread, so a later call could read the
+        // wrong data. This service is `oneshot` (a crash needs a reboot anyway), so fail loudly.
+        kmr_hal::write_msg(&mut self.0, serialized_req).expect("failed to send request to TA");
+        let mut full_rsp = Vec::new();
+        loop {
+            let frame = kmr_hal::read_msg(&mut self.0).expect("failed to read TA response");
+            let (more_msgs, payload) = kmr_hal::extract_rsp(&frame).expect("malformed TA frame");
+            assert!(full_rsp.len() + payload.len() <= MAX_RSP_SIZE, "TA response too large");
+            full_rsp.extend_from_slice(payload);
+            if !more_msgs {
+                return Ok(full_rsp);
+            }
+        }
     }
 }
 
