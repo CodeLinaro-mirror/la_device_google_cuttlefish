@@ -123,7 +123,8 @@ func (c *cvdHostPackage) GenerateAndroidBuildActions(ctx android.ModuleContext) 
 	tarball := sboxDir.Join(ctx, c.BaseModuleName()+".tar.gz")
 
 	builder := android.NewRuleBuilder(pctx, ctx).
-		Sbox(sboxDir, sboxManifest)
+		Sbox(sboxDir, sboxManifest).
+		Remote(android.RuleBuilderRemoteOptions{DevBuildsOnly: true})
 	builder.Command().BuiltTool("rm").Flag("-rf").Text(packageDir.String())
 	builder.Command().BuiltTool("mkdir").Flag("-p").Text(packageDir.String())
 	specs := c.GatherPackagingSpecs(ctx)
