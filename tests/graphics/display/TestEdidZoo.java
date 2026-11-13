@@ -31,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -48,6 +49,12 @@ import org.junit.runner.RunWith;
 public class TestEdidZoo extends BaseHostJUnit4Test {
     private static final String VKMS_CONNECTOR_1_EDID_PATH =
             "/config/vkms/my-vkms/connectors/CONNECTOR_1/edid";
+    private static final String EDID_STAGING_PATH = "/data/local/tmp/edid_zoo.bin";
+    // Binary of init service vendor.hwcomposer-3 (external/drm_hwcomposer/hwc3/hwc3-drm.rc).
+    private static final String HWC3_PROCESS = "android.hardware.composer.hwc3-service.drm";
+    private static final long UI_READY_TIMEOUT_MS = 90000;
+    // TILE blob "<group>:<flags>:<num_h>:<num_v>:<h_loc>:<v_loc>:<w>:<h>" minus the group id.
+    private static final String TILE_SUFFIX = ":1:2:1:0:0:2560:1440";
     private static final int MIN_EXTERNAL_DENSITY_DPI = 100;
     private static final int MAX_EXTERNAL_DENSITY_DPI = 400;
 
@@ -332,27 +339,86 @@ public class TestEdidZoo extends BaseHostJUnit4Test {
         mVkmsTester = CfVkmsTester.createWithConfig(getDevice(), config);
         assertNotNull("Failed to initialize VKMS tester for EDID Zoo", mVkmsTester);
         mVkmsTester.waitForDisplaysToBeOn(1, CfVkmsTester.DISPLAY_BRINGUP_TIMEOUT_MS);
+        // vkms_controller setup restarts zygote; wait for system_server and DisplayManager.
+        mVkmsTester.waitForUiReady(UI_READY_TIMEOUT_MS);
     }
 
-    private String getProcessPid(String processName) throws Exception {
+    private Set<String> getProcessPids(String processName) throws Exception {
         CommandResult res = getDevice().executeShellV2Command("pidof " + processName);
-        return res.getStdout() == null ? "" : res.getStdout().trim();
+        String out = res.getStdout() == null ? "" : res.getStdout().trim();
+        return out.isEmpty() ? new HashSet<>() : new HashSet<>(Arrays.asList(out.split("\\s+")));
+    }
+
+    /**
+     * The daemon survived if its original PID is still there. pidof can briefly list extra
+     * PIDs (e.g. a system_server fork before exec), so compare sets, not strings.
+     */
+    private void assertSamePid(String processName, Set<String> before, String caseName)
+            throws Exception {
+        Set<String> after = getProcessPids(processName);
+        assertFalse(processName + " PID changed during " + caseName + ": before=" + before
+                + " after=" + after, Collections.disjoint(before, after));
+    }
+
+    private static final Pattern DISPLAY_ID_PATTERN = Pattern.compile("displayId (\\d+),");
+    private static final Pattern REAL_SIZE_PATTERN = Pattern.compile(
+            "real (\\d+) x (\\d+),.*density (\\d+) \\([0-9.]+ x [0-9.]+\\) dpi");
+    // Only HWC-backed modes; DisplayManager's synthetic FLAG_ANISOTROPY_CORRECTION modes have
+    // sfModeId=-1 and can legitimately collide (e.g. two 720x480@60 timings -> 854x480@60).
+    private static final Pattern MODE_PATTERN = Pattern.compile(
+            "\\{id=\\d+, parentModeId=-?\\d+, sfModeId=\\d+,[^}]*? width=(\\d+), height=(\\d+),"
+                    + " fps=([0-9.]+)");
+
+    /**
+     * Returns the enabled external LogicalDisplay from the LogicalDisplayMapper section of
+     * `dumpsys display`, or null. Each logical display there prints mIsEnabled followed by
+     * single-line mBaseDisplayInfo / mOverrideDisplayInfo; the override (what apps see) wins.
+     */
+    private static ExternalDisplayState parseEnabledExternalDisplay(String dump) {
+        boolean enabled = false;
+        ExternalDisplayState state = null;
+        for (String line : dump.split("\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("mIsEnabled=")) {
+                enabled = trimmed.equals("mIsEnabled=true");
+                continue;
+            }
+            if (!enabled || !line.contains("type EXTERNAL")
+                    || !(trimmed.startsWith("mBaseDisplayInfo=DisplayInfo{")
+                            || trimmed.startsWith("mOverrideDisplayInfo=DisplayInfo{"))) {
+                continue;
+            }
+            Matcher idMatcher = DISPLAY_ID_PATTERN.matcher(line);
+            Matcher sizeMatcher = REAL_SIZE_PATTERN.matcher(line);
+            if (!idMatcher.find() || !sizeMatcher.find()) {
+                continue;
+            }
+            state = new ExternalDisplayState();
+            state.displayId = Integer.parseInt(idMatcher.group(1));
+            state.realWidth = Integer.parseInt(sizeMatcher.group(1));
+            state.realHeight = Integer.parseInt(sizeMatcher.group(2));
+            state.densityDpi = Integer.parseInt(sizeMatcher.group(3));
+            Matcher modeMatcher = MODE_PATTERN.matcher(line);
+            while (modeMatcher.find()) {
+                state.modes.add(modeMatcher.group(1) + "x" + modeMatcher.group(2) + "@"
+                        + modeMatcher.group(3));
+            }
+        }
+        return state;
+    }
+
+    private ExternalDisplayState dumpEnabledExternalDisplay() throws Exception {
+        CommandResult res = getDevice().executeShellV2Command("dumpsys display");
+        if (res.getStatus() != CommandStatus.SUCCESS || res.getStdout() == null) {
+            return null;
+        }
+        return parseEnabledExternalDisplay(res.getStdout());
     }
 
     private void waitForExternalDisplayDisconnected() throws Exception {
         for (int attempt = 0; attempt < 20; attempt++) {
-            CommandResult res = getDevice().executeShellV2Command("dumpsys display");
-            if (res.getStatus() == CommandStatus.SUCCESS && res.getStdout() != null) {
-                boolean foundActiveExternal = false;
-                for (String block : res.getStdout().split("(?=  Display Id=)")) {
-                    if (block.contains("type EXTERNAL") && block.contains("mIsEnabled=true")) {
-                        foundActiveExternal = true;
-                        break;
-                    }
-                }
-                if (!foundActiveExternal) {
-                    return;
-                }
+            if (dumpEnabledExternalDisplay() == null) {
+                return;
             }
             RunUtil.getDefault().sleep(250);
         }
@@ -361,57 +427,13 @@ public class TestEdidZoo extends BaseHostJUnit4Test {
 
     private ExternalDisplayState waitForExternalLogicalDisplay(
             int expectedWidth, int expectedHeight) throws Exception {
-        Pattern displayIdPattern = Pattern.compile("Display Id=(\\d+)");
-        Pattern realSizePattern = Pattern.compile(
-                "real (\\d+) x (\\d+),.*density (\\d+) \\([0-9.]+ x [0-9.]+\\) dpi");
-        Pattern modePattern = Pattern.compile(
-                "\\{id=(\\d+), width=(\\d+), height=(\\d+), fps=([0-9.]+)");
-
         ExternalDisplayState lastSeenState = null;
         for (int attempt = 0; attempt < 20; attempt++) {
-            CommandResult res = getDevice().executeShellV2Command("dumpsys display");
-            if (res.getStatus() == CommandStatus.SUCCESS && res.getStdout() != null) {
-                String out = res.getStdout();
-                String[] blocks = out.split("(?=  Display Id=)");
-                for (String block : blocks) {
-                    if (!block.contains("type EXTERNAL")
-                            || !block.contains("mIsEnabled=true")) {
-                        continue;
-                    }
-                    Matcher idMatcher = displayIdPattern.matcher(block);
-                    Matcher sizeMatcher = realSizePattern.matcher(block);
-                    if (idMatcher.find() && sizeMatcher.find()) {
-                        ExternalDisplayState state = new ExternalDisplayState();
-                        state.displayId = Integer.parseInt(idMatcher.group(1));
-                        state.realWidth = Integer.parseInt(sizeMatcher.group(1));
-                        state.realHeight = Integer.parseInt(sizeMatcher.group(2));
-                        state.densityDpi = Integer.parseInt(sizeMatcher.group(3));
-
-                        // Extract supportedModes specifically from the external DisplayDeviceInfo
-                        for (String line : out.split("\n")) {
-                            if (line.contains("DisplayDeviceInfo") && line.contains("EXTERNAL")
-                                    && line.contains("supportedModes=[")) {
-                                Matcher mMatcher = modePattern.matcher(line);
-                                while (mMatcher.find()) {
-                                    state.modes.add(mMatcher.group(2) + "x" + mMatcher.group(3)
-                                            + "@" + mMatcher.group(4));
-                                }
-                                break;
-                            }
-                        }
-                        if (state.modes.isEmpty()) {
-                            Matcher mMatcher = modePattern.matcher(block);
-                            while (mMatcher.find()) {
-                                state.modes.add(mMatcher.group(2) + "x" + mMatcher.group(3) + "@"
-                                        + mMatcher.group(4));
-                            }
-                        }
-                        lastSeenState = state;
-                        if (state.realWidth == expectedWidth
-                                && state.realHeight == expectedHeight) {
-                            return state;
-                        }
-                    }
+            ExternalDisplayState state = dumpEnabledExternalDisplay();
+            if (state != null) {
+                lastSeenState = state;
+                if (state.realWidth == expectedWidth && state.realHeight == expectedHeight) {
+                    return state;
                 }
             }
             RunUtil.getDefault().sleep(500);
@@ -421,15 +443,15 @@ public class TestEdidZoo extends BaseHostJUnit4Test {
 
     private ExternalDisplayState swapEdidAndVerifyContract(String caseName, byte[] edidBytes,
             int expectedWidth, int expectedHeight, int expectedDensity) throws Exception {
-        String sfPidBefore = getProcessPid("surfaceflinger");
-        String hwcPidBefore = getProcessPid("android.hardware.graphics.composer3-service.drm");
-        String sysServerPidBefore = getProcessPid("system_server");
+        Set<String> sfPidsBefore = getProcessPids("surfaceflinger");
+        Set<String> hwcPidsBefore = getProcessPids(HWC3_PROCESS);
+        Set<String> sysServerPidsBefore = getProcessPids("system_server");
         assertFalse("surfaceflinger PID must not be empty before " + caseName,
-                sfPidBefore.isEmpty());
+                sfPidsBefore.isEmpty());
         assertFalse("hwc3 PID must not be empty before " + caseName,
-                hwcPidBefore.isEmpty());
+                hwcPidsBefore.isEmpty());
         assertFalse("system_server PID must not be empty before " + caseName,
-                sysServerPidBefore.isEmpty());
+                sysServerPidsBefore.isEmpty());
 
         CommandResult unplugRes = getDevice().executeShellV2Command(
                 "vkms_controller hotplug 1 disconnected");
@@ -440,12 +462,19 @@ public class TestEdidZoo extends BaseHostJUnit4Test {
         waitForExternalDisplayDisconnected();
 
         String b64 = Base64.getEncoder().encodeToString(edidBytes);
+        // VKMS ConfigFS treats each write() as a whole EDID, and a shell pipe splits it into
+        // several writes (256 bytes in, 132 stored), so stage it and copy with one dd write.
         CommandResult writeRes = getDevice().executeShellV2Command(
-                "echo '" + b64 + "' | base64 -d > " + VKMS_CONNECTOR_1_EDID_PATH);
+                "echo '" + b64 + "' | base64 -d > " + EDID_STAGING_PATH + " && dd if="
+                        + EDID_STAGING_PATH + " of=" + VKMS_CONNECTOR_1_EDID_PATH + " bs=4096");
         assertEquals("Failed to write raw EDID to ConfigFS for " + caseName,
                 CommandStatus.SUCCESS, writeRes.getStatus());
-        assertEquals("Non-zero exit code writing raw EDID to ConfigFS for " + caseName,
-                Integer.valueOf(0), writeRes.getExitCode());
+        assertEquals("Non-zero exit code writing raw EDID to ConfigFS for " + caseName
+                + ": " + writeRes.getStderr(), Integer.valueOf(0), writeRes.getExitCode());
+        CommandResult readRes = getDevice().executeShellV2Command(
+                "base64 -w0 " + VKMS_CONNECTOR_1_EDID_PATH);
+        assertEquals("ConfigFS EDID readback mismatch for " + caseName,
+                b64, readRes.getStdout() == null ? "" : readRes.getStdout().trim());
 
         CommandResult plugRes = getDevice().executeShellV2Command(
                 "vkms_controller hotplug 1 connected");
@@ -458,12 +487,9 @@ public class TestEdidZoo extends BaseHostJUnit4Test {
         assertNotNull("Timed out waiting for external LogicalDisplay on case " + caseName, state);
 
         // 1. Daemon stability check (no SurfaceFlinger, hwc3, or system_server crash/restart).
-        assertEquals("surfaceflinger PID changed during " + caseName,
-                sfPidBefore, getProcessPid("surfaceflinger"));
-        assertEquals("hwc3 PID changed during " + caseName,
-                hwcPidBefore, getProcessPid("android.hardware.graphics.composer3-service.drm"));
-        assertEquals("system_server PID changed during " + caseName,
-                sysServerPidBefore, getProcessPid("system_server"));
+        assertSamePid("surfaceflinger", sfPidsBefore, caseName);
+        assertSamePid(HWC3_PROCESS, hwcPidsBefore, caseName);
+        assertSamePid("system_server", sysServerPidsBefore, caseName);
 
         // 2. Kernel DRM connector modes agreement & SurfaceFlinger commit health.
         // Query modes across any connected external (non-eDP) DRM connector (e.g. DP-1, Virtual-1, etc.).
@@ -554,6 +580,7 @@ public class TestEdidZoo extends BaseHostJUnit4Test {
         swapEdidAndVerifyContract("size0_1080p", edid, 1920, 1080, 125);
     }
 
+    // Fails until b/585522765 (aspect-ratio byte read as 790 mm width) is fixed.
     @Test
     public void testAspectOnly_16_9() throws Exception {
         initVkmsWithDisconnectedExternalSlot();
@@ -647,6 +674,7 @@ public class TestEdidZoo extends BaseHostJUnit4Test {
         swapEdidAndVerifyContract("huge_1600mm_4k", edid, 3840, 2160, MIN_EXTERNAL_DENSITY_DPI);
     }
 
+    // Fails until b/585522921 (anisotropy correction stretches to 3840x3840) is fixed.
     @Test
     public void testTiny_10mm_4k() throws Exception {
         initVkmsWithDisconnectedExternalSlot();
@@ -708,39 +736,27 @@ public class TestEdidZoo extends BaseHostJUnit4Test {
         byte[] edid = buildEdid(0xE00F, 1015, "ZOO_TILED", 60, 34, 48, 75, 300,
                 Arrays.asList(qhdTile0), displayIdTiled);
         swapEdidAndVerifyContract("displayid_tiled_topology", edid, 2560, 1440, 150);
-
-        String modetestCmd = "modetest -M vkms -c";
-        CommandResult whichRes = getDevice().executeShellV2Command("which modetest");
-        if (whichRes.getStatus() != CommandStatus.SUCCESS || whichRes.getExitCode() != 0
-                || whichRes.getStdout() == null || whichRes.getStdout().trim().isEmpty()) {
-            CommandResult checkTmp = getDevice().executeShellV2Command("ls /data/local/tmp/modetest");
-            if (checkTmp.getStatus() == CommandStatus.SUCCESS && checkTmp.getExitCode() == 0) {
-                modetestCmd = "/data/local/tmp/modetest -M vkms -c";
-            }
-        }
-
-        CommandResult modetestTiled = getDevice().executeShellV2Command(modetestCmd);
-        assertEquals(modetestCmd + " failed for displayid_tiled_topology",
-                CommandStatus.SUCCESS, modetestTiled.getStatus());
-        assertEquals("Non-zero exit code on " + modetestCmd + " for displayid_tiled_topology",
-                Integer.valueOf(0), modetestTiled.getExitCode());
-        assertNotNull(modetestTiled.getStdout());
-        assertTrue("Expected kernel DRM TILE blob to contain :1:2:1:0:0:2560:1440, got:\n"
-                + modetestTiled.getStdout(),
-                modetestTiled.getStdout().contains(":1:2:1:0:0:2560:1440"));
+        assertTrue("Expected kernel DRM TILE blob to contain " + TILE_SUFFIX,
+                modetestHasTileBlob());
 
         DtdSpec fhd60 = new DtdSpec(148500, 1920, 280, 88, 44, 1080, 45, 4, 5, 530, 298);
         byte[] nonTiledEdid = buildEdid(0xE010, 1016, "ZOO_UNTILED", 53, 30, 48, 75, 170,
                 Arrays.asList(fhd60), null);
         swapEdidAndVerifyContract("displayid_tiled_to_untiled", nonTiledEdid, 1920, 1080, 126);
-
-        CommandResult modetestUntiled = getDevice().executeShellV2Command(modetestCmd);
-        assertEquals(modetestCmd + " failed for displayid_tiled_to_untiled",
-                CommandStatus.SUCCESS, modetestUntiled.getStatus());
-        assertEquals("Non-zero exit code on " + modetestCmd + " for displayid_tiled_to_untiled",
-                Integer.valueOf(0), modetestUntiled.getExitCode());
-        assertNotNull(modetestUntiled.getStdout());
         assertFalse("Expected kernel DRM TILE blob to be cleared after swapping to untiled EDID",
-                modetestUntiled.getStdout().contains(":1:2:1:0:0:2560:1440"));
+                modetestHasTileBlob());
+    }
+
+    /** modetest prints blobs as wrapped hex, so match the hex of TILE_SUFFIX. */
+    private boolean modetestHasTileBlob() throws Exception {
+        CommandResult res = getDevice().executeShellV2Command("modetest -M vkms -c");
+        assertEquals("modetest -M vkms -c failed: " + res.getStderr(),
+                Integer.valueOf(0), res.getExitCode());
+        StringBuilder hex = new StringBuilder();
+        for (byte b : TILE_SUFFIX.getBytes(StandardCharsets.US_ASCII)) {
+            hex.append(String.format("%02x", b));
+        }
+        assertNotNull("modetest produced no output", res.getStdout());
+        return res.getStdout().replaceAll("\\s", "").contains(hex.toString());
     }
 }
