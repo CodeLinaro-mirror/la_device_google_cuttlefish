@@ -28,14 +28,36 @@ WITH_DEXPREOPT := false
 PRODUCT_ENFORCE_ARTIFACT_PATH_REQUIREMENTS := relaxed
 
 #
-# Base system_ext and product partitions
+# Minimal system_ext and product partition metadata (no Java apps/JARs or HIDL)
 #
-$(call inherit-product, $(SRC_TARGET_DIR)/product/base_system_ext.mk)
-$(call inherit-product, $(SRC_TARGET_DIR)/product/base_product.mk)
+PRODUCT_PACKAGES += \
+    build_flag_system_ext \
+    fs_config_dirs_system_ext \
+    fs_config_files_system_ext \
+    group_system_ext \
+    passwd_system_ext \
+    selinux_policy_system_ext \
+    system_ext_manifest.xml \
+    system_ext-build.prop \
+    build_flag_product \
+    fs_config_dirs_product \
+    fs_config_files_product \
+    group_product \
+    passwd_product \
+    product_compatibility_matrix.xml \
+    product_manifest.xml \
+    selinux_policy_product \
+    product-build.prop
+
+PRODUCT_PACKAGES_DEBUG += \
+    adb_keys
 
 #
-# Cuttlefish vendor image
+# Cuttlefish vendor image (kept aligned with CF vendor; drop system_ext/product framework extras)
 #
+LOCAL_ENABLE_FRAMEWORK_PACKAGES := false
+$(call soong_config_set, audio_hal, fcm_version, SYSTEM)
+LOCAL_AUDIO_PRODUCT_PACKAGE := com.android.hardware.audio
 $(call inherit-product, $(SRC_TARGET_DIR)/product/base_vendor.mk)
 $(call inherit-product, device/google/cuttlefish/shared/device.mk)
 
@@ -58,6 +80,9 @@ PRODUCT_SYSTEM_DEVICE := generic
 PRODUCT_VENDOR_PROPERTIES += \
     ro.soc.manufacturer=$(PRODUCT_MANUFACTURER) \
     ro.soc.model=$(PRODUCT_DEVICE)
+
+PRODUCT_COPY_FILES += \
+    device/google/cuttlefish/vsoc_x86_64_only/coredroid/init.coredroid.vendor.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.coredroid.vendor.rc
 
 TARGET_BOARD_INFO_FILE ?= device/google/cuttlefish/shared/slim/android-info.txt
 
