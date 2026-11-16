@@ -1,0 +1,14 @@
+model_path: "TestMobileNetV2.tflite"
+model_descriptor: "tflite-v3"
+num_iterations: 150
+
+inputs {
+  index: 0
+  file_path: "TestMobileNetV2.inp"
+}
+
+outputs {
+  index: 0
+  comparison_mode: NOT_SENTINEL
+  golden_file_path: "TestMobileNetV2.out.ref"
+}

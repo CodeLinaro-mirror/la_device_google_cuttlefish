@@ -69,3 +69,11 @@ prebuilt_etc {
     sub_dir: "npu/testdata",
     vendor: true,
 }
+
+prebuilt_etc {
+    name: "npu_test_config_uncompiled.textproto",
+    src: "testdata/TestMobileNetV2_uncompiled.textproto",
+    filename_from_src: true,
+    sub_dir: "npu/testdata",
+    vendor: true,
+}
