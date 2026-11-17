@@ -87,4 +87,13 @@ getgid32: 1
 getegid32: 1
 getgroups32: 1
 
+# Required by the bufferpool2 V3 library (evictor wakeup, connection
+# doorbells and waitable objects). pipe2, ppoll, fcntl, fcntl64 and
+# rt_sigprocmask are allowed above.
+epoll_create1: 1
+epoll_ctl: 1
+epoll_pwait: 1
+eventfd2: 1
+rt_sigtimedwait: 1
+
 @include /system/etc/seccomp_policy/code_coverage.arm.policy
