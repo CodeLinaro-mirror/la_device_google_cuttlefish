@@ -23,4 +23,8 @@
   <bool name="config_isDesktopModeSupported" translatable="false">true</bool>
   <bool name="config_canInternalDisplayHostDesktops" translatable="false">true</bool>
   <bool name="config_showHomeBehindDesktop" translatable="false">true</bool>
+  <!-- Desktop Cuttlefish excludes cellular telephony (desktop_excluded_hardware.xml) -->
+  <bool name="config_voice_capable" translatable="false">false</bool>
+  <bool name="config_sms_capable" translatable="false">false</bool>
+  <bool name="config_mobile_data_capable" translatable="false">false</bool>
 </resources>
