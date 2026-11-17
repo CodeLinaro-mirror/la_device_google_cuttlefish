@@ -33,7 +33,6 @@ PRODUCT_PACKAGES += \
     CarServiceOverlayEmulatorOsDouble \
     CarServiceOverlayMdEmulatorOsDouble \
     MultiDisplayTest \
-    AAECarControlCenterApp \
     CarFrameworkResConfigMultiDisplayRRO \
     CarDewdDisabledRRO \
     CarUpdatableDewdDisabledRRO \
