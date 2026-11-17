@@ -39,4 +39,11 @@ PRODUCT_PACKAGES += \
     desktop_core_hardware.prebuilt.xml \
     desktop_excluded_hardware.prebuilt.xml
 
+# Virtual trackpad for connected displays
+ifeq ($(RELEASE_PACKAGE_VIRTUAL_PERIPHERAL),true)
+PRODUCT_PACKAGES += \
+    VirtualPeripheral \
+    preinstalled-packages-cuttlefish-system-ext.xml
+endif
+
 DEVICE_PACKAGE_OVERLAYS += device/google/cuttlefish/shared/desktop/overlay
