@@ -80,8 +80,3 @@ PRODUCT_VENDOR_PROPERTIES += \
 ifeq ($(TARGET_PRODUCT),aosp_cf_x86_64_auto)
     PRODUCT_SOONG_ONLY := $(RELEASE_SOONG_ONLY_CUTTLEFISH)
 endif
-
-# SDV components that don't go to system image
-ifeq ($(ENABLE_SDV_INTEGRATION),true)
-    $(call inherit-product, device/google/sdv/sdv_ivi/sdv_ivi.mk)
-endif
