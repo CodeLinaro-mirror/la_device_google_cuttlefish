@@ -399,6 +399,11 @@ endif
 
 LOCAL_ENABLE_WIDEVINE ?= true
 ifeq ($(LOCAL_ENABLE_WIDEVINE),true)
+ifeq ($(PRODUCT_IS_ATV),true)
+# Use Haystack L3 Widevine APEX on Cuttlefish ATV to avoid Rikers
+# key-rotation stalls (~500ms) on the ExoPlayer playback thread (b/583764239).
+TARGET_BUILD_PACKAGE_WIDEVINE ?= com.google.android.widevine.lazy-13130248
+endif
 -include vendor/widevine/libwvdrmengine/apex/device/device.mk
 -include vendor/google/widevine/cdm/android/level3/generic/widevine_release_level3.mk
 

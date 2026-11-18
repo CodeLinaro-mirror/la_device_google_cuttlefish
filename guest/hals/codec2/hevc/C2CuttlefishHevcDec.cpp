@@ -1434,6 +1434,7 @@ void C2CuttlefishHevcDec::process(const std::unique_ptr<C2Work>& work,
     hasPicture |= (1 == ps_decode_op->u4_frame_decoded_flag);
     if (ps_decode_op->u4_output_present) {
       if (!isPlanarYUV420(wView)) {
+        wView.setCrop_be(C2Rect(mWidth, mHeight));
         status_t err =
             ImageCopy(wView, mConversionBuffer.data(), &mConversionBufferLayout);
         if (err != OK) {
@@ -1528,6 +1529,7 @@ c2_status_t C2CuttlefishHevcDec::drainInternal(
     (void)ivdec_api_function(mDecHandle, ps_decode_ip, ps_decode_op);
     if (ps_decode_op->u4_output_present) {
       if (!isPlanarYUV420(wView)) {
+        wView.setCrop_be(C2Rect(mWidth, mHeight));
         status_t err =
             ImageCopy(wView, mConversionBuffer.data(), &mConversionBufferLayout);
         if (err != OK) {
