@@ -1402,10 +1402,18 @@ Result<CuttlefishConfig> InitializeCuttlefishConfiguration(
         "keymint,gatekeeper,oemlock,weaver";
     SetCommandLineOptionWithMode("secure_hals", kRiscv64Secure,
                                  google::FlagSettingMode::SET_FLAGS_DEFAULT);
-  } else {
+  } else if (guest_configs[0].ti50_emulator.empty()) {
     static constexpr char kDefaultSecure[] =
         "oemlock,guest_keymint_insecure,guest_gatekeeper_insecure,weaver";
     SetCommandLineOptionWithMode("secure_hals", kDefaultSecure,
+                                 google::FlagSettingMode::SET_FLAGS_DEFAULT);
+  } else {
+    // Keep host secure_env's oemlock on /dev/hvc10 and disable Cuttlefish's
+    // KeyMint, Gatekeeper, and Weaver vendor APEXes in favor of the Desktop
+    // Trusty VM and Ti50 HALs.
+    static constexpr char kTi50Secure[] =
+        "oemlock,guest_keymint_none,guest_gatekeeper_none";
+    SetCommandLineOptionWithMode("secure_hals", kTi50Secure,
                                  google::FlagSettingMode::SET_FLAGS_DEFAULT);
   }
   auto secure_hals = CF_EXPECT(ParseSecureHals(FLAGS_secure_hals));
