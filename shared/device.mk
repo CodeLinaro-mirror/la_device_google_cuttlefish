@@ -546,7 +546,8 @@ ifeq ($(RELEASE_AIDL_USE_UNFROZEN),true)
         npu_test_model.tflite \
         npu_test_input.inp \
         npu_test_output.ref \
-        npu_test_config.textproto
+        npu_test_config.textproto \
+        npu_test_config_uncompiled.textproto
 
     PRODUCT_VENDOR_PROPERTIES += \
         ro.vendor.npu.litert.dispatch_lib=liblitert_dispatch_mock.so \
