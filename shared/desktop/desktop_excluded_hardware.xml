@@ -31,6 +31,20 @@
          not support concurrent front and back camera streaming. -->
     <unavailable-feature name="android.hardware.camera.concurrent" />
 
+    <!-- Cuttlefish desktop models a single external webcam (EXTERNAL hardware
+         level, no flash, fixed focus). The emulated camera HAL APEX installs
+         the feature files of its built-in back and front cameras for every
+         camera config, so remove the features an external webcam does not
+         have. -->
+    <unavailable-feature name="android.hardware.camera" />
+    <unavailable-feature name="android.hardware.camera.autofocus" />
+    <unavailable-feature name="android.hardware.camera.flash" />
+    <unavailable-feature name="android.hardware.camera.front" />
+    <unavailable-feature name="android.hardware.camera.level.full" />
+    <unavailable-feature name="android.hardware.camera.capability.manual_sensor" />
+    <unavailable-feature name="android.hardware.camera.capability.manual_post_processing" />
+    <unavailable-feature name="android.hardware.camera.capability.raw" />
+
     <!-- Virtual Cuttlefish instances lack hardware-backed device ID attestation -->
     <unavailable-feature name="android.software.device_id_attestation" />
 </permissions>
