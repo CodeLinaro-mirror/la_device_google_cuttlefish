@@ -25,4 +25,9 @@
         <item>"Podcasts"</item>
         <item>"Ringtones"</item>
     </string-array>
+
+    <!-- The interval time (in hours) for scheduling the periodic media processing job.
+         Set to 0 so WorkManager clamps it to the minimum allowed periodic interval (15 minutes)
+         and processes media as quickly as possible. -->
+    <integer name="config_default_media_processing_job_interval_hours">0</integer>
 </resources>

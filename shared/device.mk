@@ -209,6 +209,8 @@ PRODUCT_PACKAGES += \
     sleep \
     tcpdump \
 
+LOCAL_ENABLE_FRAMEWORK_PACKAGES ?= true
+ifeq ($(LOCAL_ENABLE_FRAMEWORK_PACKAGES),true)
 #
 # Package for AOSP QNS
 #
@@ -226,14 +228,18 @@ PRODUCT_PACKAGES += \
 #
 PRODUCT_PACKAGES += \
     aidl_lazy_test_server \
-    aidl_lazy_cb_test_server \
+    aidl_lazy_cb_test_server
+endif
 
 # Runtime Resource Overlays
+ifeq ($(LOCAL_ENABLE_FRAMEWORK_PACKAGES),true)
+PRODUCT_PACKAGES += \
+    cuttlefish_overlay_nfc
+endif
 PRODUCT_PACKAGES += \
     cuttlefish_overlay_connectivity \
     cuttlefish_overlay_connectivity_goog \
     cuttlefish_overlay_frameworks_base_core \
-    cuttlefish_overlay_nfc \
     cuttlefish_overlay_nfc_gsi \
     cuttlefish_overlay_settings_provider \
 
@@ -309,9 +315,11 @@ PRODUCT_PACKAGES += \
 
 # TODO(b/218588089) remove this once cuttlefish can drop HIDL.
 # This adds hwservicemanager and the allocator service to the device.
+ifeq ($(LOCAL_ENABLE_FRAMEWORK_PACKAGES),true)
 PRODUCT_PACKAGES += \
     hwservicemanager \
     android.hidl.allocator@1.0-service
+endif
 
 #
 # Codec2 AIDL HAL
@@ -391,6 +399,11 @@ endif
 
 LOCAL_ENABLE_WIDEVINE ?= true
 ifeq ($(LOCAL_ENABLE_WIDEVINE),true)
+ifeq ($(PRODUCT_IS_ATV),true)
+# Use Haystack L3 Widevine APEX on Cuttlefish ATV to avoid Rikers
+# key-rotation stalls (~500ms) on the ExoPlayer playback thread (b/583764239).
+TARGET_BUILD_PACKAGE_WIDEVINE ?= com.google.android.widevine.lazy-13130248
+endif
 -include vendor/widevine/libwvdrmengine/apex/device/device.mk
 -include vendor/google/widevine/cdm/android/level3/generic/widevine_release_level3.mk
 
@@ -649,8 +662,11 @@ $(call soong_config_set_bool,cuttlefish_config,use_pci_ids,true)
 ifneq ($(CF_VENDOR_NO_UWB), true)
 # Enable UWB
 PRODUCT_PACKAGES += \
-    cuttlefish_overlay_uwb \
     cuttlefish_overlay_uwb_gsi
+ifeq ($(LOCAL_ENABLE_FRAMEWORK_PACKAGES),true)
+PRODUCT_PACKAGES += \
+    cuttlefish_overlay_uwb
+endif
 
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.uwb.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.uwb.xml
@@ -662,8 +678,11 @@ endif
 ifneq ($(CF_VENDOR_NO_THREADNETWORK), true)
 # Thread Network AIDL HAL and Demo App
 PRODUCT_PACKAGES += \
-    com.android.hardware.threadnetwork \
+    com.android.hardware.threadnetwork
+ifeq ($(LOCAL_ENABLE_FRAMEWORK_PACKAGES),true)
+PRODUCT_PACKAGES += \
     ThreadNetworkDemoApp
+endif
 endif
 
 # Enable adb debugging
@@ -705,6 +724,10 @@ PRODUCT_PACKAGES += \
 # Bind target-isolated native_omapi release config map for Cuttlefish
 PRODUCT_RELEASE_CONFIG_MAPS += build/release/native_omapi/release_config_map.textproto
 PRODUCT_RELEASE_CONFIG_MAPS += $(wildcard vendor/google_shared/build/release/native_omapi/release_config_map.textproto)
+
+# Select the native Rust OMAPI implementation for Cuttlefish only through the
+# target-isolated RELEASE_NATIVE_OMAPI_CUTTLEFISH flag.
+$(call soong_config_set_bool,omapi,native_omapi,$(RELEASE_NATIVE_OMAPI_CUTTLEFISH))
 
 # Enable ESP image building
 PRODUCT_BUILD_ANDROID_ESP_IMAGE := true

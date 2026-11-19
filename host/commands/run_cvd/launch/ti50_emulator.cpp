@@ -13,31 +13,29 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <iterator>
-#include <memory>
+#include <signal.h>
+
+#include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <android-base/logging.h>
 #include <fruit/fruit.h>
 #include <json/json.h>
-#include <string.h>
-#include <sys/socket.h>
 
-#include "common/libs/fs/shared_buf.h"
-#include "common/libs/fs/shared_fd.h"
-#include "common/libs/utils/files.h"
+#include "common/libs/utils/json.h"
 #include "common/libs/utils/result.h"
-#include "common/libs/utils/socket2socket_proxy.h"
+#include "common/libs/utils/subprocess.h"
 #include "host/commands/run_cvd/launch/launch.h"
 #include "host/commands/run_cvd/launch/log_tee_creator.h"
 #include "host/libs/config/command_source.h"
 #include "host/libs/config/cuttlefish_config.h"
+#include "host/libs/vm_manager/vm_manager.h"
 
 namespace cuttlefish {
 namespace {
 
-const std::string kControlSocketName = "control_sock";
 class Ti50Emulator : public vm_manager::VmmDependencyCommand {
  public:
   INJECT(Ti50Emulator(const CuttlefishConfig::InstanceSpecific& instance,
@@ -51,11 +49,18 @@ class Ti50Emulator : public vm_manager::VmmDependencyCommand {
       return {};
     }
 
+#ifndef __linux__
+    return CF_ERR("Cannot start the ti50 emulator outside of Linux.");
+#endif
+
     Command command(instance_.ti50_emulator());
     command.AddParameter("-s");
-    command.AddParameter("--control_socket=",
-                         instance_.PerInstancePath(kControlSocketName));
+    command.AddParameter("--autonomous_ap_reset");
     command.AddParameter("-p=", instance_.instance_dir());
+    command.SetStopper(KillSubprocessFallback([](Subprocess* proc) {
+      return proc->SendSignal(SIGTERM).ok() ? StopperResult::kStopSuccess
+                                            : StopperResult::kStopFailure;
+    }));
 
     std::vector<MonitorCommand> commands;
     commands.emplace_back(
@@ -69,138 +74,41 @@ class Ti50Emulator : public vm_manager::VmmDependencyCommand {
   bool Enabled() const override { return !instance_.ti50_emulator().empty(); }
 
   // StatusCheckCommandSource
-  Result<void> WaitForAvailability() const {
+  Result<void> WaitForAvailability() const override {
     if (!Enabled()) {
       return {};
     }
 
-    // Wait for control socket sending "READY".
-    SharedFD sock = SharedFD::Accept(*ctrl_sock_);
-    const char kExpectedReadyStr[] = "READY";
-    char buf[std::size(kExpectedReadyStr)];
-    CF_EXPECT_NE(sock->Read(buf, sizeof(buf)), 0);
-    CF_EXPECT(!strcmp(buf, "READY"), "Ti50 emulator should return 'READY'");
+    Command status_cmd(instance_.ti50_emulator());
+    status_cmd.AddParameter("-p=", instance_.instance_dir());
+    status_cmd.AddParameter("status");
+    status_cmd.AddParameter("--timeout=5s");
 
-    CF_EXPECT(ResetGPIO());
-
-    // Initialize TPM socket
-    CF_EXPECT(InitializeTpm());
-
+    std::string stdout_str;
+    std::string stderr_str;
+    const int ret = RunWithManagedStdio(std::move(status_cmd), nullptr,
+                                        &stdout_str, &stderr_str);
+    CF_EXPECTF(ret == 0, "ti50 emulator status command failed (exit {}): {}",
+               ret, stderr_str);
+    const Json::Value status_json = CF_EXPECT(ParseJson(stdout_str));
+    CF_EXPECT(status_json.isObject() && status_json["status"] == "ok",
+              "ti50 emulator status not ok: " << stdout_str);
+    LOG(INFO) << "ti50 emulator is ready: " << stdout_str;
     return {};
   }
 
  private:
   std::unordered_set<SetupFeature*> Dependencies() const override { return {}; }
-
-  Result<void> ResultSetup() override {
-    // Socket proxy
-    ctrl_sock_ = SharedFD::SocketLocalServer(
-        instance_.PerInstancePath(kControlSocketName), false, SOCK_STREAM,
-        0777);
-    if (!ctrl_sock_->IsOpen()) {
-      LOG(ERROR) << "Unable to create unix ctrl_sock server: "
-                 << ctrl_sock_->StrError();
-    }
-
-    return {};
-  }
-
-  Result<void> ResetGPIO() const {
-    // Write '1' to 'gpioPltRst' to initialize the emulator.
-    std::string gpio_sock = instance_.PerInstancePath("gpioPltRst");
-    CF_EXPECT(WaitForUnixSocket(gpio_sock, 30));
-
-    // Wait for the emulator's internal state to be initialized.
-    // Since the emulator polls the socket at 100 ms intervals before
-    // initializing , 1 second sleep after the socket being ready should be a
-    // sufficiently long.
-    // https://crrev.com/7447dbd20aee11809e89e04bb2fcb2a1476febe1/tpm2-simulator/tpm_executor_ti50_impl.cc#171
-    sleep(1);
-
-    SharedFD cl = SharedFD::SocketLocalClient(gpio_sock, false, SOCK_STREAM);
-    if (!cl->IsOpen()) {
-      return CF_ERR("Failed to connect to gpioPltRst");
-    }
-    CF_EXPECT_EQ(cl->Write("1", 1), 1);
-
-    LOG(INFO) << "ti50 emulator: reset GPIO!";
-    return {};
-  }
-
-  Result<void> InitializeTpm() const {
-    // Connects to direct_tpm_fifo socket, which is a bi-directional Unix domain
-    // socket.
-    std::string fifo_sock = instance_.PerInstancePath("direct_tpm_fifo");
-    CF_EXPECT(WaitForUnixSocket(fifo_sock, 30));
-
-    auto cl = SharedFD::SocketLocalClient(fifo_sock, false, SOCK_STREAM);
-    if (!cl->IsOpen()) {
-      return CF_ERR("Failed to connect to direct_tpm_fifo");
-    }
-
-    const uint32_t kMaxRetryCount = 5;
-    // TPM2_Startup command with SU_CLEAR
-    const uint8_t kTpm2StartupCmd[] = {0x80, 0x01, 0x00, 0x00, 0x00, 0x0c,
-                                       0x00, 0x00, 0x01, 0x44, 0x00, 0x00};
-    ssize_t cmd_size = sizeof(kTpm2StartupCmd);
-    const uint8_t kExpectedResponse[] = {0x80, 0x01, 0x00, 0x00, 0x00,
-                                         0x0a, 0x00, 0x00, 0x00, 0x00};
-    ssize_t expected_response_size = sizeof(kExpectedResponse);
-    for (int i = 0; i < kMaxRetryCount; i++) {
-      CF_EXPECT_EQ(WriteAll(cl, (char*)kTpm2StartupCmd, cmd_size), cmd_size,
-                   "failed to write TPM2_startup command");
-
-      // Read a response.
-      // First, read a 2-byte tag and 4-byte size.
-      constexpr ssize_t kHeaderSize = 6;
-      uint8_t resp_header[kHeaderSize] = {0};
-      CF_EXPECT_EQ(ReadExact(cl, (char*)resp_header, kHeaderSize), kHeaderSize,
-                   "failed to read TPM2_startup response header");
-      uint8_t resp_size[4] = {resp_header[5], resp_header[4], resp_header[3],
-                              resp_header[2]};
-      uint32_t* response_size = reinterpret_cast<uint32_t*>(&resp_size);
-
-      // Then, read the response body.
-      uint32_t body_size = *response_size - kHeaderSize;
-      std::vector<char> resp_body(body_size);
-      CF_EXPECT_EQ(ReadExact(cl, &resp_body), body_size,
-                   "failed to read TPM2_startup response body");
-
-      // Check if the response is the expected one.
-      if (*response_size != expected_response_size) {
-        LOG(INFO) << "TPM response size mismatch. Try again: " << *response_size
-                  << " != " << expected_response_size;
-        sleep(1);
-        continue;
-      }
-
-      bool ok = true;
-      for (int i = 0; i < expected_response_size - kHeaderSize; i++) {
-        ok &= (resp_body.at(i) == kExpectedResponse[kHeaderSize + i]);
-      }
-      if (!ok) {
-        LOG(INFO) << "TPM response body mismatch. Try again.";
-        sleep(1);
-        continue;
-      }
-
-      LOG(INFO) << "TPM initialized successfully for Ti50";
-      return {};
-    }
-
-    return CF_ERR("Failed to initialize Ti50 emulator");
-  }
+  Result<void> ResultSetup() override { return {}; }
 
   const CuttlefishConfig::InstanceSpecific& instance_;
   LogTeeCreator& log_tee_;
-
-  std::unique_ptr<ProxyServer> socket_proxy_;
-
-  SharedFD ctrl_sock_;
-  SharedFD gpio_sock_;
 };
+
 }  // namespace
 
+// Registers the Ti50 emulator launcher as a pre-VM dependency so run_cvd
+// starts ti50a-emulator and verifies readiness before guest VM boot.
 fruit::Component<fruit::Required<const CuttlefishConfig, LogTeeCreator,
                                  const CuttlefishConfig::InstanceSpecific>>
 Ti50EmulatorComponent() {

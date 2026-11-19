@@ -32,10 +32,6 @@ endif
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 $(call inherit-product, packages/services/Car/car_product/build/car_generic_system.mk)
 
-# FIXME: generic_system.mk sets 'PRODUCT_ENFORCE_RRO_TARGETS := *'
-#        but this breaks phone_car. So undo it here.
-PRODUCT_ENFORCE_RRO_TARGETS := frameworks-res
-
 PRODUCT_ENFORCE_ARTIFACT_PATH_REQUIREMENTS := true
 
 #
@@ -76,8 +72,3 @@ PRODUCT_MODEL := Cuttlefish arm64 auto
 PRODUCT_VENDOR_PROPERTIES += \
     ro.soc.manufacturer=$(PRODUCT_MANUFACTURER) \
     ro.soc.model=$(PRODUCT_DEVICE)
-
-# SDV components that don't go to system image
-ifeq ($(ENABLE_SDV_INTEGRATION),true)
-    $(call inherit-product, device/google/sdv/sdv_ivi/sdv_ivi.mk)
-endif

@@ -277,3 +277,8 @@ ifeq ($(LOCAL_USE_VENDOR_AUDIO_CONFIGURATION),false)
 LOCAL_USE_VENDOR_AUDIO_CONFIGURATION := true
 $(call inherit-product, device/google/cuttlefish/shared/auto/audio_policy_engine.mk)
 endif
+
+# SDV components for vendor partition.
+ifeq ($(ENABLE_SDV_INTEGRATION),true)
+    $(call inherit-product, device/google/sdv/sdv_ivi/sdv_ivi_vendor.mk)
+endif
