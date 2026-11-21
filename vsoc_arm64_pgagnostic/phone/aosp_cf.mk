@@ -71,3 +71,8 @@ TARGET_BOOTS_16K := true
 
 # Ignore all Android.mk files
 PRODUCT_IGNORE_ALL_ANDROIDMK := true
+
+# Soong-only configuration for aosp_cf_arm64_phone_pgagnostic and aosp_cf_arm64_phone_p3s_4k
+ifneq ($(filter aosp_cf_arm64_phone_pgagnostic aosp_cf_arm64_phone_p3s_4k,$(TARGET_PRODUCT)),)
+PRODUCT_SOONG_ONLY := $(RELEASE_SOONG_ONLY_CUTTLEFISH)
+endif
