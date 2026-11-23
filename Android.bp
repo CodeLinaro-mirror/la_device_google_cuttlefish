@@ -15,6 +15,7 @@
 
 package {
     default_applicable_licenses: ["device_google_cuttlefish_license"],
+    default_team: "trendy_team_cloud_android",
 }
 
 // Added automatically by a large-scale-change that took the approach of
