@@ -237,7 +237,16 @@ BOARD_IS_AUTOMOTIVE := true
 DEVICE_PACKAGE_OVERLAYS += device/google/cuttlefish/shared/auto/overlay
 
 PRODUCT_PACKAGES += CarServiceOverlayCuttleFish SampleRearViewServiceOverlayCuttleFish
-GOOGLE_CAR_SERVICE_OVERLAY += CarServiceOverlayCuttleFishGoogle
+GOOGLE_CAR_SERVICE_OVERLAY += CarServiceOverlayCuttleFishGoogle CarServiceMumdRROGoogle
+
+# Display layout for the runtime multi-display configuration
+# (androidboot.product.profile=mumd). Entries for displays that are not
+# connected are ignored, so this is a no-op for the default two-display boot.
+# Products that ship their own layout (e.g. auto_md, auto_dd) add it before
+# inheriting this file and therefore keep it (PRODUCT_COPY_FILES keeps the first
+# entry for a destination).
+PRODUCT_COPY_FILES += \
+    device/google/cuttlefish/shared/auto/display_layout_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_layout_configuration.xml
 
 PRODUCT_PACKAGES += ConnectivityOverlayCuttleFish ConnectivityOverlayCuttleFishGoogle
 

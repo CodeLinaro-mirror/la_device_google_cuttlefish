@@ -11,4 +11,16 @@
     <display name="port:1"
         ignoreOrientationRequest="true"
         dontMoveToTop="true" />
+
+    <!-- Display settings for 1st passenger display / 2nd Home -->
+    <display name="port:2"
+        shouldShowSystemDecors="true"
+        shouldShowIme="true"
+        ignoreOrientationRequest="true" />
+
+    <!-- Display settings for 2nd passenger display / 3rd Home -->
+    <display name="port:3"
+        shouldShowSystemDecors="true"
+        shouldShowIme="true"
+        ignoreOrientationRequest="true" />
 </display-settings>
