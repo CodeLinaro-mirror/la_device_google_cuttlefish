@@ -61,7 +61,6 @@ PRODUCT_SOURCE_ROOT_DIRS += \
     -vendor/auto/embedded/CarServiceGoogleRRO/ \
     -vendor/google_devices/eos/ \
     -vendor/google_devices/sw5100/ \
-    -vendor/google_shared/extended-reality/ar1/common/ \
     -vendor/google/services/GoogleRil/native/ \
     -vendor/google/apps/ModemService/native/modem_svc/ \
     vendor/mediatek/t900/
