@@ -35,7 +35,8 @@ allow auto_ethernet_setup self:netlink_route_socket { bind connect create getatt
 allowxperm auto_ethernet_setup self:netlink_route_socket nlmsg { RTM_GETLINK RTM_NEWLINK RTM_NEWROUTE RTM_GETNSID RTM_NEWNSID };
 
 # Required for `ip netns` and move ethernet interface into a particular network namespace operations.
-allow auto_ethernet_setup self:netlink_route_socket nlmsg_read;
+# nlmsg_readpriv is required for RTM_GETLINK on kernels < 6.13.
+allow auto_ethernet_setup self:netlink_route_socket { nlmsg_read nlmsg_readpriv };
 allow auto_ethernet_setup tmpfs:dir { add_name create lock mounton open read write };
 allow auto_ethernet_setup tmpfs:file { create mounton open read };
 allow auto_ethernet_setup nsfs:file { open read };
