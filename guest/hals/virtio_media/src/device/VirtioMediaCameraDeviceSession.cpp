@@ -38,6 +38,7 @@
 #include <linux/videodev2.h>
 #include <sync/sync.h>
 #include <utils/Trace.h>
+#include <algorithm>
 #include <deque>
 #include <optional>
 #include <tuple>
@@ -1377,6 +1378,8 @@ int VirtioMediaCameraDeviceSession::configureV4l2StreamLocked(
   mMaxLagNs = v4lBufferCount * 1000000000LL * 2 / fps;
   ALOGI("%s: set mMaxLagNs to %" PRIu64 " ns, v4lBufferCount %u", __FUNCTION__,
         mMaxLagNs, v4lBufferCount);
+  // The offset measured on a previous stream does not apply to the new one.
+  mMinClockOffset.reset();
 
   // Drop whatever a previous, failed configuration left behind.
   mV4l2Memory.reset();
@@ -1573,34 +1576,22 @@ VirtioMediaCameraDeviceSession::dequeueV4l2FrameLocked(nsecs_t* shutterTs) {
       return ret;
     }
 
-    nsecs_t curTimeNs = systemTime(SYSTEM_TIME_MONOTONIC);
-
-    if (buffer.flags & V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC) {
-      // Ideally we should also check for V4L2_BUF_FLAG_TSTAMP_SRC_SOE, but
-      // even V4L2_BUF_FLAG_TSTAMP_SRC_EOF is better than capture a timestamp
-      // now
-      *shutterTs =
-          static_cast<nsecs_t>(buffer.timestamp.tv_sec) * 1000000000LL +
-          buffer.timestamp.tv_usec * 1000LL;
-    } else {
-      *shutterTs = curTimeNs;
+    const nsecs_t curTimeNs = systemTime(SYSTEM_TIME_MONOTONIC);
+    const nsecs_t hostTs =
+        static_cast<nsecs_t>(buffer.timestamp.tv_sec) * 1000000000LL +
+        buffer.timestamp.tv_usec * 1000LL;
+    const nsecs_t offset = curTimeNs - hostTs;
+    if (!mMinClockOffset.has_value() || offset < *mMinClockOffset) {
+      mMinClockOffset = offset;
     }
-
-    // The tactic only takes effect on v4l2 buffers with flag
-    // V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC. Most USB cameras should have the
-    // feature.
-    if (curTimeNs < *shutterTs) {
-      lagNs = 0;
-      ALOGW(
-          "%s: should not happen, the monotonic clock has issue, shutterTs is "
-          "in the "
-          "future, curTimeNs %" PRId64
-          "  < "
-          "shutterTs %" PRId64 "",
-          __func__, curTimeNs, *shutterTs);
-    } else {
-      lagNs = curTimeNs - *shutterTs;
-    }
+    // mLastShutterTs + 1 is for keeping SENSOR_TIMESTAMP strictly increasing.
+    // Unusual, but under load a case like the following could happen at
+    // 30 fps: frame 1 delivered 50 ms late is reported at hostTs1 + 50 ms,
+    // then frame 2 delivered 1 ms late lowers the minimum and would be
+    // reported at hostTs1 + 33 ms + 1 ms, before frame 1.
+    *shutterTs = std::max(hostTs + *mMinClockOffset, mLastShutterTs + 1);
+    mLastShutterTs = *shutterTs;
+    lagNs = curTimeNs - *shutterTs;
 
     if (lagNs > mMaxLagNs) {
       ALOGI(

@@ -31,6 +31,7 @@
 #include <deque>
 #include <list>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "V4l2BufferMemory.h"
@@ -469,6 +470,15 @@ class VirtioMediaCameraDeviceSession
   // The max tolerant lag between the dequeued v4l2 buffer and current capture
   // request.
   uint64_t mMaxLagNs;
+
+  // Offset added to the host buffer timestamp to get the SENSOR_TIMESTAMP.
+  // The host emulated camera stamps buffers with the host CLOCK_MONOTONIC,
+  // while the SENSOR_TIMESTAMP must be on the systemTime(SYSTEM_TIME_MONOTONIC)
+  // time base; the clocks run at the same rate but from different origins.
+  // The minimum difference seen is the one least inflated by delivery delay.
+  std::optional<nsecs_t> mMinClockOffset;
+  // Last SENSOR_TIMESTAMP reported.
+  nsecs_t mLastShutterTs = 0;
 };
 
 }  // namespace implementation
