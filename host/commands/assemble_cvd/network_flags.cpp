@@ -141,10 +141,12 @@ Result<void> ConfigureNetworkSettings(
     if (!netconfig.ObtainConfig(const_instance.mobile_tap_name(),
                                 ril_dns_arg)) {
       LOG(ERROR) << "Unable to get the network config. Assuming defaults.";
+      instance.set_ril_broadcast("10.0.2.255");
       instance.set_ril_dns("8.8.8.8");
       instance.set_ril_gateway("10.0.2.2");
       instance.set_ril_ipaddr("10.0.2.15");
       instance.set_ril_prefixlen(24);
+      return {};
     }
   }
 
