@@ -1,0 +1,19 @@
+{
+  "auto-presubmit": [
+    {
+      "name": "CarServiceAudioTest"
+    },
+    {
+      "name": "CtsCarTestCases"
+    },
+    {
+      "name": "VtsAidlHalAudioControlTest",
+      "options": [
+        {
+          // TODO(b/591047421): Remove once non-BUS Bluetooth A2DP route check is fixed.
+          "exclude-filter": "Audiocontrol/AudioControlWithAudioZoneInfo.AudioZoneConfigInfoRequirements/*"
+        }
+      ]
+    }
+  ]
+}
