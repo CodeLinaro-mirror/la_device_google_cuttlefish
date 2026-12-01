@@ -36,6 +36,7 @@ $(call inherit-product, device/google/cuttlefish/shared/camera/device_vendor.mk)
 $(call inherit-product, device/google/cuttlefish/shared/camera/config/external.mk)
 
 PRODUCT_PACKAGES += \
+    cuttlefish_desktop_overlay_frameworks_base_core \
     desktop_core_hardware.prebuilt.xml \
     desktop_excluded_hardware.prebuilt.xml
 
