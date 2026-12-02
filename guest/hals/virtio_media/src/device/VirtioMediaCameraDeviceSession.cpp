@@ -41,9 +41,7 @@
 #include <algorithm>
 #include <deque>
 #include <optional>
-#include <tuple>
 
-#define HAVE_JPEG  // required for libyuv.h to export MJPEG decode APIs
 #include <libyuv.h>
 #include <libyuv/convert.h>
 
@@ -377,7 +375,7 @@ ScopedAStatus VirtioMediaCameraDeviceSession::configureStreams(
   Mutex::Autolock _il(mInterfaceLock);
 
   Status status = isStreamCombinationSupported(in_requestedConfiguration,
-                                               mSupportedFormats, mCfg);
+                                               mSupportedFormats);
   if (status != Status::OK) {
     return fromStatus(status);
   }
@@ -486,7 +484,6 @@ ScopedAStatus VirtioMediaCameraDeviceSession::configureStreams(
       case PixelFormat::BLOB:
       case PixelFormat::YCBCR_420_888:
       case PixelFormat::YV12:  // Used by SurfaceTexture
-      case PixelFormat::Y16:
         // No override
         out[i].overrideFormat = in_requestedConfiguration.streams[i].format;
         break;
@@ -1658,8 +1655,7 @@ void VirtioMediaCameraDeviceSession::enqueueV4l2Frame(
 
 bool VirtioMediaCameraDeviceSession::isSupported(
     const Stream& stream,
-    const std::vector<SupportedV4L2Format>& supportedFormats,
-    const ExternalCameraConfig& devCfg) {
+    const std::vector<SupportedV4L2Format>& supportedFormats) {
   Dataspace ds = stream.dataSpace;
   PixelFormat fmt = stream.format;
   uint32_t width = stream.width;
@@ -1690,25 +1686,11 @@ bool VirtioMediaCameraDeviceSession::isSupported(
       // TODO: check what dataspace we can support here.
       // intentional no-ops.
       break;
-    case PixelFormat::Y16:
-      if (!devCfg.depthEnabled) {
-        ALOGI("%s: Depth is not Enabled", __FUNCTION__);
-        return false;
-      }
-      if (!(static_cast<int32_t>(ds) &
-            static_cast<int32_t>(Dataspace::DEPTH))) {
-        ALOGI("%s: Y16 supports only dataSpace DEPTH", __FUNCTION__);
-        return false;
-      }
-      break;
     default:
       ALOGI("%s: does not support format %x", __FUNCTION__, fmt);
       return false;
   }
 
-  // Assume we can convert any V4L2 format to any of supported output format for
-  // now, i.e. ignoring v4l2Fmt.fourcc for now. Might need more subtle check if
-  // we support more v4l format in the futrue.
   for (const auto& v4l2Fmt : supportedFormats) {
     if (width == v4l2Fmt.width && height == v4l2Fmt.height) {
       return true;
@@ -1795,67 +1777,9 @@ Status VirtioMediaCameraDeviceSession::selectV4L2Format(
     }
   }
 
-  // Determine Target FPS from session parameters
-  double targetFps = 0.0;
-  const camera_metadata_t* sessionParams = nullptr;
-  if (!in_requestedConfiguration.sessionParams.metadata.empty()) {
-    if (convertFromAidl(in_requestedConfiguration.sessionParams,
-                        &sessionParams) &&
-        sessionParams != nullptr) {
-      camera_metadata_ro_entry entry;
-      int ret = find_camera_metadata_ro_entry(
-          sessionParams, ANDROID_CONTROL_AE_TARGET_FPS_RANGE, &entry);
-      if (ret == 0 && entry.count == 2) {
-        targetFps = entry.data.i32[1];
-      }
-    }
-  }
-
-  auto getMaxFps = [](const SupportedV4L2Format& format) {
-    double maxFps = 0.0;
-    for (const auto& fr : format.frameRates) {
-      maxFps = std::max(maxFps, fr.getFramesPerSecond());
-    }
-    return maxFps;
-  };
-
-  auto selectBetterFormat =
-      [&](const SupportedV4L2Format& cand,
-          const SupportedV4L2Format& fmt) -> const SupportedV4L2Format& {
-    // Helper lambda to calculate a "score" for a given format
-    auto getScore = [&](const SupportedV4L2Format& f) {
-      double fps = getMaxFps(f);
-
-      if (targetFps <= 0.0) {
-        // If targetFps is 0, we only care about the highest framerate.
-        // We fill the first two priorities with 'true' so only the FPS
-        // tie-breaker matters.
-        return std::make_tuple(true, true, fps);
-      }
-
-      bool meetsTarget = (fps >= targetFps);
-      bool isBetterQuality = (f.fourcc != V4L2_PIX_FMT_MJPEG);
-
-      // Score Priority 1: Does it meet the target FPS? (true > false)
-      // Score Priority 2: Is it a preferred format? (Non-MJPEG > MJPEG)
-      // Score Priority 3: What is the absolute highest framerate?
-      return std::make_tuple(meetsTarget, isBetterQuality, fps);
-    };
-
-    // The tuple's > operator natively compares Priority 1, then 2, then 3.
-    return (getScore(fmt) > getScore(cand)) ? fmt : cand;
-  };
-
-  // Select the optimal V4L2 format and resolution to satisfy the requested
-  // stream configuration. Policy Hierarchy:
-  // 1. Resolution: Find the closest matching resolution >= requested
-  // dimensions.
-  //    Once the minimal viable resolution is identified, it is locked in.
-  // 2. Framerate: Within that resolution, prefer formats that satisfy the
-  // target FPS range.
-  // 3. Format Preference: Prefer uncompressed YUV/NV12 over MJPEG to eliminate
-  // decompression
-  //    overhead.
+  // Select the V4L2 resolution to produce all output streams: the closest
+  // matching resolution >= requested dimensions. mSupportedFormats is sorted
+  // from smallest to largest resolution, so the first match is the one.
   SupportedV4L2Format v4l2Fmt{.width = 0, .height = 0};
   for (const auto& fmt : mSupportedFormats) {
     uint32_t dim = (mCroppingType == VERTICAL) ? fmt.width : fmt.height;
@@ -1871,16 +1795,8 @@ Status VirtioMediaCameraDeviceSession::selectV4L2Format(
       continue;
     }
 
-    // Since mSupportedFormats is sorted from smallest to largest resolution,
-    // the first matching size we find is our optimal resolution.
-    if (v4l2Fmt.width == 0) {
-      v4l2Fmt = fmt;
-    } else if (v4l2Fmt.width != fmt.width || v4l2Fmt.height != fmt.height) {
-      // We already found an optimal resolution match and have moved past it.
-      break;
-    }
-
-    v4l2Fmt = selectBetterFormat(v4l2Fmt, fmt);
+    v4l2Fmt = fmt;
+    break;
   }
 
   if (v4l2Fmt.width != 0) {
@@ -1903,14 +1819,8 @@ Status VirtioMediaCameraDeviceSession::selectV4L2Format(
       continue;
     }
 
-    if (v4l2Fmt.width == 0) {
-      v4l2Fmt = fmt;
-    } else if (v4l2Fmt.width != fmt.width || v4l2Fmt.height != fmt.height) {
-      // We already found an optimal resolution match and have moved past it.
-      break;
-    }
-
-    v4l2Fmt = selectBetterFormat(v4l2Fmt, fmt);
+    v4l2Fmt = fmt;
+    break;
   }
 
   if (v4l2Fmt.width != 0) {
@@ -2168,8 +2078,7 @@ void VirtioMediaCameraDeviceSession::fillOfflineSessionInfo(
 
 Status VirtioMediaCameraDeviceSession::isStreamCombinationSupported(
     const StreamConfiguration& config,
-    const std::vector<SupportedV4L2Format>& supportedFormats,
-    const ExternalCameraConfig& devCfg) {
+    const std::vector<SupportedV4L2Format>& supportedFormats) {
   if (config.operationMode != StreamConfigurationMode::NORMAL_MODE) {
     ALOGE("%s: unsupported operation mode: %d", __FUNCTION__,
           config.operationMode);
@@ -2185,7 +2094,7 @@ Status VirtioMediaCameraDeviceSession::isStreamCombinationSupported(
   int numStallStream = 0;
   for (const auto& stream : config.streams) {
     // Check if the format/width/height combo is supported
-    if (!isSupported(stream, supportedFormats, devCfg)) {
+    if (!isSupported(stream, supportedFormats)) {
       return Status::ILLEGAL_ARGUMENT;
     }
     if (stream.format == PixelFormat::BLOB) {
@@ -3331,19 +3240,6 @@ bool VirtioMediaCameraDeviceSession::OutputThread::threadLoop() {
     return false;
   };
 
-  if (req->frameIn->mFourcc != V4L2_PIX_FMT_MJPEG &&
-      req->frameIn->mFourcc != V4L2_PIX_FMT_Z16 &&
-      req->frameIn->mFourcc != V4L2_PIX_FMT_YUV420 &&
-      req->frameIn->mFourcc != V4L2_PIX_FMT_YUV420M &&
-      req->frameIn->mFourcc != V4L2_PIX_FMT_NV12 &&
-      req->frameIn->mFourcc != V4L2_PIX_FMT_NV12M) {
-    return onDeviceError("%s: do not support V4L2 format %c%c%c%c",
-                         __FUNCTION__, req->frameIn->mFourcc & 0xFF,
-                         (req->frameIn->mFourcc >> 8) & 0xFF,
-                         (req->frameIn->mFourcc >> 16) & 0xFF,
-                         (req->frameIn->mFourcc >> 24) & 0xFF);
-  }
-
   int res = requestBufferStart(req->buffers);
   if (res != 0) {
     ALOGE("%s: send BufferRequest failed! res %d", __FUNCTION__, res);
@@ -3351,14 +3247,8 @@ bool VirtioMediaCameraDeviceSession::OutputThread::threadLoop() {
   }
 
   std::unique_lock<std::mutex> lk(mBufferLock);
-  // Convert input V4L2 frame to YU12 of the same size
+  // Copy the input V4L2 YU12 frame into mYu12Frame.
   // TODO: see if we can save some computation by converting to YV12 here
-  uint8_t* inData;
-  size_t inDataSize;
-  if (req->frameIn->getData(&inData, &inDataSize) != 0) {
-    lk.unlock();
-    return onDeviceError("%s: V4L2 buffer map failed", __FUNCTION__);
-  }
 
   // Process camera mute state
   auto testPatternMode = req->setting.find(ANDROID_SENSOR_TEST_PATTERN_MODE);
@@ -3388,10 +3278,8 @@ bool VirtioMediaCameraDeviceSession::OutputThread::threadLoop() {
     }
   }
 
-  // TODO: in some special case maybe we can decode jpg directly to gralloc
-  // output?
   res = 0;
-  if (mCameraMuted && req->frameIn->mFourcc != V4L2_PIX_FMT_Z16) {
+  if (mCameraMuted) {
     ATRACE_BEGIN("MutePatternToI420");
     res = libyuv::ConvertToI420(
         mMuteTestPatternFrame.data(), mMuteTestPatternFrame.size(),
@@ -3401,113 +3289,37 @@ bool VirtioMediaCameraDeviceSession::OutputThread::threadLoop() {
         0, mYu12Frame->mWidth, mYu12Frame->mHeight, mYu12Frame->mWidth,
         mYu12Frame->mHeight, libyuv::kRotate0, libyuv::FOURCC_RAW);
     ATRACE_END();
-  } else if (req->frameIn->mFourcc == V4L2_PIX_FMT_MJPEG) {
-    ATRACE_BEGIN("MJPGtoI420");
-    res = libyuv::MJPGToI420(
-        inData, inDataSize, static_cast<uint8_t*>(mYu12FrameLayout.y),
-        mYu12FrameLayout.yStride, static_cast<uint8_t*>(mYu12FrameLayout.cb),
-        mYu12FrameLayout.cStride, static_cast<uint8_t*>(mYu12FrameLayout.cr),
-        mYu12FrameLayout.cStride, mYu12Frame->mWidth, mYu12Frame->mHeight,
-        mYu12Frame->mWidth, mYu12Frame->mHeight);
-    ATRACE_END();
-  } else if (req->frameIn->mFourcc == V4L2_PIX_FMT_YUV420 ||
-             req->frameIn->mFourcc == V4L2_PIX_FMT_YUV420M) {
+  } else {
     ATRACE_BEGIN("YU12copy");
     std::shared_ptr<V4L2Frame> v4l2Frame =
         std::static_pointer_cast<V4L2Frame>(req->frameIn);
     uint8_t *y = nullptr, *cb = nullptr, *cr = nullptr;
     size_t y_size, cb_size, cr_size;
-
-    if (v4l2Frame->mFourcc == V4L2_PIX_FMT_YUV420M) {
-      if (v4l2Frame->getPlaneData(0, &y, &y_size) != 0 ||
-          v4l2Frame->getPlaneData(1, &cb, &cb_size) != 0 ||
-          v4l2Frame->getPlaneData(2, &cr, &cr_size) != 0) {
-        return onDeviceError("%s: YUV420M must have 3 planes", __FUNCTION__);
-      }
-      // Explicit bounds check to prevent SIGSEGV on truncated V4L2 payloads
-      size_t min_y_size = v4l2Frame->mBytesPerLine[0] * mYu12Frame->mHeight;
-      size_t min_cb_size =
-          v4l2Frame->mBytesPerLine[1] * (mYu12Frame->mHeight / 2);
-      size_t min_cr_size =
-          v4l2Frame->mBytesPerLine[2] * (mYu12Frame->mHeight / 2);
-      if (y_size < min_y_size || cb_size < min_cb_size ||
-          cr_size < min_cr_size) {
-        return onDeviceError(
-            "%s: Dequeued YUV420M planes truncated (Y:%zu<%zu, Cb:%zu<%zu, "
-            "Cr:%zu<%zu)",
-            __FUNCTION__, y_size, min_y_size, cb_size, min_cb_size, cr_size,
-            min_cr_size);
-      }
-    } else {
-      v4l2Frame->getPlaneData(0, &y, &y_size);
-      uint32_t stride = v4l2Frame->mBytesPerLine[0];
-      // Explicit bounds check to prevent SIGSEGV on truncated V4L2 payloads
-      size_t min_total_size = stride * mYu12Frame->mHeight * 3 / 2;
-      if (y_size < min_total_size) {
-        return onDeviceError("%s: Dequeued YUV420 buffer truncated (%zu < %zu)",
-                             __FUNCTION__, y_size, min_total_size);
-      }
-      cb = y + (stride * mYu12Frame->mHeight);
-      cr = cb + ((stride / 2) * (mYu12Frame->mHeight / 2));
+    if (v4l2Frame->getPlaneData(0, &y, &y_size) != 0 ||
+        v4l2Frame->getPlaneData(1, &cb, &cb_size) != 0 ||
+        v4l2Frame->getPlaneData(2, &cr, &cr_size) != 0) {
+      return onDeviceError("%s: YUV420M must have 3 planes", __FUNCTION__);
+    }
+    // Explicit bounds check to prevent SIGSEGV on truncated V4L2 payloads
+    size_t min_y_size = v4l2Frame->mBytesPerLine[0] * mYu12Frame->mHeight;
+    size_t min_cb_size =
+        v4l2Frame->mBytesPerLine[1] * (mYu12Frame->mHeight / 2);
+    size_t min_cr_size =
+        v4l2Frame->mBytesPerLine[2] * (mYu12Frame->mHeight / 2);
+    if (y_size < min_y_size || cb_size < min_cb_size || cr_size < min_cr_size) {
+      return onDeviceError(
+          "%s: Dequeued YUV420M planes truncated (Y:%zu<%zu, Cb:%zu<%zu, "
+          "Cr:%zu<%zu)",
+          __FUNCTION__, y_size, min_y_size, cb_size, min_cb_size, cr_size,
+          min_cr_size);
     }
 
     res = libyuv::I420Copy(
-        y, v4l2Frame->mBytesPerLine[0], cb,
-        (v4l2Frame->mFourcc == V4L2_PIX_FMT_YUV420M)
-            ? v4l2Frame->mBytesPerLine[1]
-            : v4l2Frame->mBytesPerLine[0] / 2,
-        cr,
-        (v4l2Frame->mFourcc == V4L2_PIX_FMT_YUV420M)
-            ? v4l2Frame->mBytesPerLine[2]
-            : v4l2Frame->mBytesPerLine[0] / 2,
-        static_cast<uint8_t*>(mYu12FrameLayout.y), mYu12FrameLayout.yStride,
-        static_cast<uint8_t*>(mYu12FrameLayout.cb), mYu12FrameLayout.cStride,
-        static_cast<uint8_t*>(mYu12FrameLayout.cr), mYu12FrameLayout.cStride,
-        mYu12Frame->mWidth, mYu12Frame->mHeight);
-    ATRACE_END();
-  } else if (req->frameIn->mFourcc == V4L2_PIX_FMT_NV12 ||
-             req->frameIn->mFourcc == V4L2_PIX_FMT_NV12M) {
-    ATRACE_BEGIN("NV12copy");
-    std::shared_ptr<V4L2Frame> v4l2Frame =
-        std::static_pointer_cast<V4L2Frame>(req->frameIn);
-    uint8_t *y = nullptr, *uv = nullptr;
-    size_t y_size, uv_size;
-
-    if (v4l2Frame->mFourcc == V4L2_PIX_FMT_NV12M) {
-      if (v4l2Frame->getPlaneData(0, &y, &y_size) != 0 ||
-          v4l2Frame->getPlaneData(1, &uv, &uv_size) != 0) {
-        return onDeviceError("%s: NV12M must have 2 planes", __FUNCTION__);
-      }
-      // Explicit bounds check to prevent SIGSEGV on truncated V4L2 payloads
-      size_t min_y_size = v4l2Frame->mBytesPerLine[0] * mYu12Frame->mHeight;
-      size_t min_uv_size =
-          v4l2Frame->mBytesPerLine[1] * (mYu12Frame->mHeight / 2);
-      if (y_size < min_y_size || uv_size < min_uv_size) {
-        return onDeviceError(
-            "%s: Dequeued NV12M planes truncated (Y:%zu<%zu, UV:%zu<%zu)",
-            __FUNCTION__, y_size, min_y_size, uv_size, min_uv_size);
-      }
-    } else {
-      v4l2Frame->getPlaneData(0, &y, &y_size);
-      uint32_t stride = v4l2Frame->mBytesPerLine[0];
-      // Explicit bounds check to prevent SIGSEGV on truncated V4L2 payloads
-      size_t min_total_size = stride * mYu12Frame->mHeight * 3 / 2;
-      if (y_size < min_total_size) {
-        return onDeviceError("%s: Dequeued NV12 buffer truncated (%zu < %zu)",
-                             __FUNCTION__, y_size, min_total_size);
-      }
-      uv = y + (stride * mYu12Frame->mHeight);
-    }
-
-    res = libyuv::NV12ToI420(
-        y, v4l2Frame->mBytesPerLine[0], uv,
-        (v4l2Frame->mFourcc == V4L2_PIX_FMT_NV12M)
-            ? v4l2Frame->mBytesPerLine[1]
-            : v4l2Frame->mBytesPerLine[0],
-        static_cast<uint8_t*>(mYu12FrameLayout.y), mYu12FrameLayout.yStride,
-        static_cast<uint8_t*>(mYu12FrameLayout.cb), mYu12FrameLayout.cStride,
-        static_cast<uint8_t*>(mYu12FrameLayout.cr), mYu12FrameLayout.cStride,
-        mYu12Frame->mWidth, mYu12Frame->mHeight);
+        y, v4l2Frame->mBytesPerLine[0], cb, v4l2Frame->mBytesPerLine[1], cr,
+        v4l2Frame->mBytesPerLine[2], static_cast<uint8_t*>(mYu12FrameLayout.y),
+        mYu12FrameLayout.yStride, static_cast<uint8_t*>(mYu12FrameLayout.cb),
+        mYu12FrameLayout.cStride, static_cast<uint8_t*>(mYu12FrameLayout.cr),
+        mYu12FrameLayout.cStride, mYu12Frame->mWidth, mYu12Frame->mHeight);
     ATRACE_END();
   }
 
@@ -3582,17 +3394,6 @@ bool VirtioMediaCameraDeviceSession::OutputThread::threadLoop() {
           lk.unlock();
           return onDeviceError("%s: createJpegLocked failed with %d",
                                __FUNCTION__, ret);
-        }
-      } break;
-      case PixelFormat::Y16: {
-        void* outLayout = sHandleImporter.lock(
-            *(halBuf.bufPtr), static_cast<uint64_t>(halBuf.usage), inDataSize);
-
-        std::memcpy(outLayout, inData, inDataSize);
-
-        int relFence = sHandleImporter.unlock(*(halBuf.bufPtr));
-        if (relFence >= 0) {
-          halBuf.acquireFence = relFence;
         }
       } break;
       case PixelFormat::YCBCR_420_888:

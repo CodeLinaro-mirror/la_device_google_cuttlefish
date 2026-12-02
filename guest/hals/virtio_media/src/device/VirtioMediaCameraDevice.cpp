@@ -24,10 +24,8 @@
 #include <convert.h>
 #include <linux/videodev2.h>
 #include <log/log.h>
-#include <map>
 #include <regex>
 #include <set>
-#include <tuple>
 
 #include "V4l2Utils.h"
 
@@ -42,17 +40,7 @@ using ::android::base::Result;
 using ::android::base::unique_fd;
 
 namespace {
-// Currently supported V4L2 formats:
-// * V4L2_PIX_FMT_MJPEG: Standard highly-compressed webcam format.
-// * V4L2_PIX_FMT_Z16: Standard 16-bit depth format.
-// * V4L2_PIX_FMT_YUV420: Standard single-planar YU12.
-// * V4L2_PIX_FMT_YUV420M: Multi-planar YU12 (e.g. used by virtio-media).
-// * V4L2_PIX_FMT_NV12: Single-planar NV12.
-// * V4L2_PIX_FMT_NV12M: Multi-planar NV12.
-const std::array<uint32_t, /*size*/ 6> kSupportedFourCCs{
-    {V4L2_PIX_FMT_MJPEG, V4L2_PIX_FMT_Z16, V4L2_PIX_FMT_YUV420,
-     V4L2_PIX_FMT_YUV420M, V4L2_PIX_FMT_NV12,
-     V4L2_PIX_FMT_NV12M}};  // double braces required in C++11
+constexpr uint32_t kFourCC = V4L2_PIX_FMT_YUV420M;
 
 constexpr int MAX_RETRY = 5;  // Allow retry v4l2 open failures a few times.
 constexpr int OPEN_RETRY_SLEEP_US = 100'000;  // 100ms * MAX_RETRY = 0.5 seconds
@@ -116,7 +104,7 @@ ndk::ScopedAStatus VirtioMediaCameraDevice::isStreamCombinationSupported(
     return fromStatus(Status::INTERNAL_ERROR);
   }
   Status s = VirtioMediaCameraDeviceSession::isStreamCombinationSupported(
-      in_streams, mSupportedFormats, mCfg);
+      in_streams, mSupportedFormats);
   *_aidl_return = s == Status::OK;
   return fromStatus(Status::OK);
 }
@@ -354,34 +342,8 @@ status_t VirtioMediaCameraDevice::initAvailableCapabilities(
     return UNKNOWN_ERROR;
   }
 
-  bool hasDepth = false;
-  bool hasColor = false;
-  for (const auto& fmt : mSupportedFormats) {
-    switch (fmt.fourcc) {
-      case V4L2_PIX_FMT_Z16:
-        hasDepth = true;
-        break;
-      case V4L2_PIX_FMT_MJPEG:
-      case V4L2_PIX_FMT_YUV420:
-      case V4L2_PIX_FMT_YUV420M:
-      case V4L2_PIX_FMT_NV12:
-      case V4L2_PIX_FMT_NV12M:
-        hasColor = true;
-        break;
-      default:
-        ALOGW("%s: Unsupported format found", __FUNCTION__);
-    }
-  }
-
-  std::vector<uint8_t> availableCapabilities;
-  if (hasDepth) {
-    availableCapabilities.push_back(
-        ANDROID_REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT);
-  }
-  if (hasColor) {
-    availableCapabilities.push_back(
-        ANDROID_REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE);
-  }
+  std::vector<uint8_t> availableCapabilities = {
+      ANDROID_REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE};
 
 #ifndef BOARD_IS_AUTOMOTIVE
   availableCapabilities.push_back(
@@ -391,10 +353,8 @@ status_t VirtioMediaCameraDevice::initAvailableCapabilities(
   availableCapabilities.push_back(ANDROID_REQUEST_AVAILABLE_CAPABILITIES_RAW);
 #endif
 
-  if (!availableCapabilities.empty()) {
-    UPDATE(ANDROID_REQUEST_AVAILABLE_CAPABILITIES, availableCapabilities.data(),
-           availableCapabilities.size());
-  }
+  UPDATE(ANDROID_REQUEST_AVAILABLE_CAPABILITIES, availableCapabilities.data(),
+         availableCapabilities.size());
 
   return OK;
 }
@@ -776,69 +736,61 @@ status_t VirtioMediaCameraDevice::initOutputCharsKeys(
     return UNKNOWN_ERROR;
   }
 
-  std::vector<uint32_t> colorFourccs;
-  std::vector<uint32_t> depthFourccs;
-
-  // For V4L2_PIX_FMT_Z16
-  std::array<int, /*size*/ 1> halDepthFormats{{HAL_PIXEL_FORMAT_Y16}};
-  // For Color Formats
-  std::array<int, /*size*/ 3> halFormats{
+  const std::array<int, /*size*/ 3> halFormats{
       {HAL_PIXEL_FORMAT_BLOB, HAL_PIXEL_FORMAT_YCbCr_420_888,
        HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED}};
 
-  for (const auto& supportedFormat : mSupportedFormats) {
-    switch (supportedFormat.fourcc) {
-      case V4L2_PIX_FMT_Z16:
-        if (std::find(depthFourccs.begin(), depthFourccs.end(),
-                      supportedFormat.fourcc) == depthFourccs.end()) {
-          depthFourccs.push_back(supportedFormat.fourcc);
+  std::vector<int32_t> streamConfigurations;
+  std::vector<int64_t> minFrameDurations;
+  std::vector<int64_t> stallDurations;
+
+  for (const auto& format : halFormats) {
+    for (const auto& supportedFormat : mSupportedFormats) {
+      int64_t minFrameDuration = std::numeric_limits<int64_t>::max();
+      for (const auto& fr : supportedFormat.frameRates) {
+        // 1000000000LL < (2^32 - 1) and
+        // fr.durationNumerator is uint32_t, so no overflow here
+        int64_t frameDuration =
+            1000000000LL * fr.durationNumerator / fr.durationDenominator;
+        if (frameDuration < minFrameDuration) {
+          minFrameDuration = frameDuration;
         }
-        break;
-      case V4L2_PIX_FMT_MJPEG:
-      case V4L2_PIX_FMT_YUV420:
-      case V4L2_PIX_FMT_YUV420M:
-      case V4L2_PIX_FMT_NV12:
-      case V4L2_PIX_FMT_NV12M:
-        if (std::find(colorFourccs.begin(), colorFourccs.end(),
-                      supportedFormat.fourcc) == colorFourccs.end()) {
-          colorFourccs.push_back(supportedFormat.fourcc);
-        }
-        break;
-      default:
-        ALOGW("%s: format %c%c%c%c is not supported!", __FUNCTION__,
-              supportedFormat.fourcc & 0xFF,
-              (supportedFormat.fourcc >> 8) & 0xFF,
-              (supportedFormat.fourcc >> 16) & 0xFF,
-              (supportedFormat.fourcc >> 24) & 0xFF);
+      }
+
+      // Stream Configuration
+      streamConfigurations.push_back(format);
+      streamConfigurations.push_back(supportedFormat.width);
+      streamConfigurations.push_back(supportedFormat.height);
+      streamConfigurations.push_back(
+          ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT);
+
+      // Min Frame Duration
+      minFrameDurations.push_back(format);
+      minFrameDurations.push_back(supportedFormat.width);
+      minFrameDurations.push_back(supportedFormat.height);
+      minFrameDurations.push_back(minFrameDuration);
+
+      // The stall duration is 0 for non-jpeg formats. For JPEG format, stall
+      // duration can be 0 if JPEG is small. Here we choose 1 sec for JPEG.
+      // TODO: b/72261675. Maybe set this dynamically
+      const int64_t NS_TO_SECOND = 1E9;
+      int64_t stall_duration =
+          (format == HAL_PIXEL_FORMAT_BLOB) ? NS_TO_SECOND : 0;
+      stallDurations.push_back(format);
+      stallDurations.push_back(supportedFormat.width);
+      stallDurations.push_back(supportedFormat.height);
+      stallDurations.push_back(stall_duration);
     }
   }
 
-  if (!depthFourccs.empty()) {
-    status_t ret = initOutputCharsKeysByFormat(
-        metadata, depthFourccs, halDepthFormats,
-        ANDROID_DEPTH_AVAILABLE_DEPTH_STREAM_CONFIGURATIONS_OUTPUT,
-        ANDROID_DEPTH_AVAILABLE_DEPTH_STREAM_CONFIGURATIONS,
-        ANDROID_DEPTH_AVAILABLE_DEPTH_MIN_FRAME_DURATIONS,
-        ANDROID_DEPTH_AVAILABLE_DEPTH_STALL_DURATIONS);
-    if (ret != OK) {
-      ALOGE("%s: Unable to initialize depth format keys: %s", __FUNCTION__,
-            statusToString(ret).c_str());
-      return ret;
-    }
-  }
-  if (!colorFourccs.empty()) {
-    status_t ret = initOutputCharsKeysByFormat(
-        metadata, colorFourccs, halFormats,
-        ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS_OUTPUT,
-        ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS,
-        ANDROID_SCALER_AVAILABLE_MIN_FRAME_DURATIONS,
-        ANDROID_SCALER_AVAILABLE_STALL_DURATIONS);
-    if (ret != OK) {
-      ALOGE("%s: Unable to initialize color format keys: %s", __FUNCTION__,
-            statusToString(ret).c_str());
-      return ret;
-    }
-  }
+  UPDATE(ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS,
+         streamConfigurations.data(), streamConfigurations.size());
+
+  UPDATE(ANDROID_SCALER_AVAILABLE_MIN_FRAME_DURATIONS, minFrameDurations.data(),
+         minFrameDurations.size());
+
+  UPDATE(ANDROID_SCALER_AVAILABLE_STALL_DURATIONS, stallDurations.data(),
+         stallDurations.size());
 
   status_t ret = calculateMinFps(metadata);
   if (ret != OK) {
@@ -865,93 +817,6 @@ status_t VirtioMediaCameraDevice::initOutputCharsKeys(
                               static_cast<int32_t>(maximumFormat.height)};
   UPDATE(ANDROID_SENSOR_INFO_PIXEL_ARRAY_SIZE, pixelArraySize,
          ARRAY_SIZE(pixelArraySize));
-  return OK;
-}
-
-template <size_t SIZE>
-status_t VirtioMediaCameraDevice::initOutputCharsKeysByFormat(
-    ::android::hardware::camera::common::V1_0::helper::CameraMetadata* metadata,
-    const std::vector<uint32_t>& fourccs,
-    const std::array<int, SIZE>& halFormats, int streamConfigTag,
-    int streamConfigurationKey, int minFrameDurationKey, int stallDurationKey) {
-  if (mSupportedFormats.empty()) {
-    ALOGE("%s: Init supported format list failed", __FUNCTION__);
-    return UNKNOWN_ERROR;
-  }
-
-  // The camera might support the same resolution in multiple formats (e.g.
-  // MJPEG and YUV). The Android Camera API expects a single minimum frame
-  // duration for a given size. We take the union of sizes over all supported
-  // fourccs to find the absolute minimum frame duration the hardware can
-  // achieve for each size. Key: {width, height}, Value: minFrameDuration
-  std::map<std::tuple<int32_t, int32_t>, int64_t> sizeToMinFrameDuration;
-
-  for (const auto& supportedFormat : mSupportedFormats) {
-    if (std::find(fourccs.begin(), fourccs.end(), supportedFormat.fourcc) ==
-        fourccs.end()) {
-      // Skip 4CCs not meant for the halFormats
-      continue;
-    }
-
-    int64_t minFrameDuration = std::numeric_limits<int64_t>::max();
-    for (const auto& fr : supportedFormat.frameRates) {
-      // 1000000000LL < (2^32 - 1) and
-      // fr.durationNumerator is uint32_t, so no overflow here
-      int64_t frameDuration =
-          1000000000LL * fr.durationNumerator / fr.durationDenominator;
-      if (frameDuration < minFrameDuration) {
-        minFrameDuration = frameDuration;
-      }
-    }
-
-    auto size = std::make_tuple(supportedFormat.width, supportedFormat.height);
-    if (!sizeToMinFrameDuration.contains(size) ||
-        minFrameDuration < sizeToMinFrameDuration[size]) {
-      sizeToMinFrameDuration[size] = minFrameDuration;
-    }
-  }
-
-  std::vector<int32_t> streamConfigurations;
-  std::vector<int64_t> minFrameDurations;
-  std::vector<int64_t> stallDurations;
-
-  for (const auto& format : halFormats) {
-    for (const auto& [size, minDuration] : sizeToMinFrameDuration) {
-      auto [width, height] = size;
-
-      // Stream Configuration
-      streamConfigurations.push_back(format);
-      streamConfigurations.push_back(width);
-      streamConfigurations.push_back(height);
-      streamConfigurations.push_back(streamConfigTag);
-
-      // Min Frame Duration
-      minFrameDurations.push_back(format);
-      minFrameDurations.push_back(width);
-      minFrameDurations.push_back(height);
-      minFrameDurations.push_back(minDuration);
-
-      // The stall duration is 0 for non-jpeg formats. For JPEG format, stall
-      // duration can be 0 if JPEG is small. Here we choose 1 sec for JPEG.
-      // TODO: b/72261675. Maybe set this dynamically
-      const int64_t NS_TO_SECOND = 1E9;
-      int64_t stall_duration =
-          (format == HAL_PIXEL_FORMAT_BLOB) ? NS_TO_SECOND : 0;
-      stallDurations.push_back(format);
-      stallDurations.push_back(width);
-      stallDurations.push_back(height);
-      stallDurations.push_back(stall_duration);
-    }
-  }
-
-  UPDATE(streamConfigurationKey, streamConfigurations.data(),
-         streamConfigurations.size());
-
-  UPDATE(minFrameDurationKey, minFrameDurations.data(),
-         minFrameDurations.size());
-
-  UPDATE(stallDurationKey, stallDurations.data(), stallDurations.size());
-
   return OK;
 }
 
@@ -1051,14 +916,9 @@ VirtioMediaCameraDevice::getCandidateSupportedFormatsLocked(
           (fmtdesc.pixelformat >> 16) & 0xFF,
           (fmtdesc.pixelformat >> 24) & 0xFF);
 
-    if (ret != 0 || (fmtdesc.flags & V4L2_FMT_FLAG_EMULATED)) {
-      // Skip if IOCTL failed, or if the format is emulated
-      fmtdesc.index++;
-      continue;
-    }
-    auto it = std::find(kSupportedFourCCs.begin(), kSupportedFourCCs.end(),
-                        fmtdesc.pixelformat);
-    if (it == kSupportedFourCCs.end()) {
+    if (ret != 0 || (fmtdesc.flags & V4L2_FMT_FLAG_EMULATED) ||
+        fmtdesc.pixelformat != kFourCC) {
+      // Skip if IOCTL failed, or if the format is emulated or another one
       fmtdesc.index++;
       continue;
     }

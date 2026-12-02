@@ -133,9 +133,7 @@ class VirtioMediaCameraDeviceSession
   isStreamCombinationSupported(
       const ::aidl::android::hardware::camera::device::StreamConfiguration&
           config,
-      const std::vector<SupportedV4L2Format>& supportedFormats,
-      const ::android::hardware::camera::external::common::ExternalCameraConfig&
-          devCfg);
+      const std::vector<SupportedV4L2Format>& supportedFormats);
 
   static const int kMaxProcessedStream = 2;
   static const int kMaxStallStream = 1;
@@ -255,7 +253,7 @@ class VirtioMediaCameraDeviceSession
     uint32_t mProcessingFrameNumber = 0;
 
     // V4L2 frameIn
-    // (MJPG decode)-> mYu12Frame
+    // (Copy)-> mYu12Frame
     // (Scale)-> mScaledYu12Frames
     // (Format convert) -> output gralloc frames
     mutable std::mutex mBufferLock;  // Protect access to intermediate buffers
@@ -315,9 +313,7 @@ class VirtioMediaCameraDeviceSession
   // Check if input Stream is one of supported stream setting on this device
   static bool isSupported(
       const ::aidl::android::hardware::camera::device::Stream& stream,
-      const std::vector<SupportedV4L2Format>& supportedFormats,
-      const ::android::hardware::camera::external::common::ExternalCameraConfig&
-          cfg);
+      const std::vector<SupportedV4L2Format>& supportedFormats);
 
   ::aidl::android::hardware::camera::common::Status importBufferLocked(
       int32_t streamId, uint64_t bufId, buffer_handle_t buf,
