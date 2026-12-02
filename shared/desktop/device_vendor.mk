@@ -37,6 +37,7 @@ $(call inherit-product, device/google/cuttlefish/shared/camera/config/external.m
 
 PRODUCT_PACKAGES += \
     android.hardware.bluetooth.audio-impl \
+    cuttlefish_desktop_overlay_frameworks_base_core \
     desktop_core_hardware.prebuilt.xml \
     desktop_excluded_hardware.prebuilt.xml
 
