@@ -19,7 +19,7 @@ SYSTEM_EXT_MANIFEST_FILES += device/google/cuttlefish/shared/config/system_ext_m
 
 $(call inherit-product, packages/services/Car/car_product/build/car_vendor.mk)
 
-$(call inherit-product, frameworks/native/build/phone-xhdpi-2048-dalvik-heap.mk)
+$(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
 $(call inherit-product, device/google/cuttlefish/shared/biometrics_face/device_vendor.mk)
 $(call inherit-product, device/google/cuttlefish/shared/biometrics_fingerprint/device_vendor.mk)
 $(call inherit-product, device/google/cuttlefish/shared/bluetooth/device_vendor.mk)
@@ -52,8 +52,12 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.accelerometer.xml \
     frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml
 
+# Empty dalvik.vm.dex2oat-cpu-set= on /product overrides car_system_ext.mk's
+# physical-IVI 0,1 CPU-set pin across virtualized Cuttlefish vCPUs.
 PRODUCT_PRODUCT_PROPERTIES += \
-    ro.boot.uwbcountrycode=US
+    ro.boot.uwbcountrycode=US \
+    dalvik.vm.dex2oat-cpu-set= \
+    dalvik.vm.dex2oat-threads=4
 
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/car_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/car_core_hardware.xml \
@@ -237,7 +241,16 @@ BOARD_IS_AUTOMOTIVE := true
 DEVICE_PACKAGE_OVERLAYS += device/google/cuttlefish/shared/auto/overlay
 
 PRODUCT_PACKAGES += CarServiceOverlayCuttleFish SampleRearViewServiceOverlayCuttleFish
-GOOGLE_CAR_SERVICE_OVERLAY += CarServiceOverlayCuttleFishGoogle
+GOOGLE_CAR_SERVICE_OVERLAY += CarServiceOverlayCuttleFishGoogle CarServiceMumdRROGoogle
+
+# Display layout for the runtime multi-display configuration
+# (androidboot.product.profile=mumd). Entries for displays that are not
+# connected are ignored, so this is a no-op for the default two-display boot.
+# Products that ship their own layout (e.g. auto_md, auto_dd) add it before
+# inheriting this file and therefore keep it (PRODUCT_COPY_FILES keeps the first
+# entry for a destination).
+PRODUCT_COPY_FILES += \
+    device/google/cuttlefish/shared/auto/display_layout_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_layout_configuration.xml
 
 PRODUCT_PACKAGES += ConnectivityOverlayCuttleFish ConnectivityOverlayCuttleFishGoogle
 

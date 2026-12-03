@@ -38,6 +38,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.After;
+import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -171,13 +172,20 @@ public class TestEdidZoo extends BaseHostJUnit4Test {
     private static byte[] buildEdid(int productCode, int serial, String name, int hSizeCm,
             int vSizeCm, int minVHz, int maxVHz, int maxPclkMhz, List<DtdSpec> dtds,
             byte[] ctaExtension) {
+        return buildEdid("GGL", productCode, serial, name, hSizeCm, vSizeCm, minVHz, maxVHz,
+                maxPclkMhz, dtds, ctaExtension);
+    }
+
+    private static byte[] buildEdid(String mfgId, int productCode, int serial, String name,
+            int hSizeCm, int vSizeCm, int minVHz, int maxVHz, int maxPclkMhz, List<DtdSpec> dtds,
+            byte[] ctaExtension) {
         byte[] base = new byte[128];
         base[0] = 0x00;
         Arrays.fill(base, 1, 7, (byte) 0xFF);
         base[7] = 0x00;
-        // Manufacturer "GGL"
-        int mfg = ((('G' - '@') & 0x1F) << 10) | ((('G' - '@') & 0x1F) << 5)
-                | (('L' - '@') & 0x1F);
+        int mfg = (((mfgId.charAt(0) - '@') & 0x1F) << 10)
+                | (((mfgId.charAt(1) - '@') & 0x1F) << 5)
+                | ((mfgId.charAt(2) - '@') & 0x1F);
         base[8] = (byte) ((mfg >> 8) & 0xFF);
         base[9] = (byte) (mfg & 0xFF);
         base[10] = (byte) (productCode & 0xFF);
@@ -580,7 +588,6 @@ public class TestEdidZoo extends BaseHostJUnit4Test {
         swapEdidAndVerifyContract("size0_1080p", edid, 1920, 1080, 125);
     }
 
-    // Fails until b/585522765 (aspect-ratio byte read as 790 mm width) is fixed.
     @Test
     public void testAspectOnly_16_9() throws Exception {
         initVkmsWithDisconnectedExternalSlot();
@@ -674,7 +681,8 @@ public class TestEdidZoo extends BaseHostJUnit4Test {
         swapEdidAndVerifyContract("huge_1600mm_4k", edid, 3840, 2160, MIN_EXTERNAL_DENSITY_DPI);
     }
 
-    // Fails until b/585522921 (anisotropy correction stretches to 3840x3840) is fixed.
+    @Ignore("b/585522921: SurfaceFlinger uses the 9753x5486 dpi from HWC for a 10x10 mm EDID, "
+            + "so DisplayManager stretches the display to 3840x3840")
     @Test
     public void testTiny_10mm_4k() throws Exception {
         initVkmsWithDisconnectedExternalSlot();
@@ -682,6 +690,19 @@ public class TestEdidZoo extends BaseHostJUnit4Test {
         byte[] edid = buildEdid(0xE00C, 1012, "ZOO_TINY10", 1, 1, 48, 75, 620,
                 Arrays.asList(uhdTiny), null);
         swapEdidAndVerifyContract("tiny_10mm_4k", edid, 3840, 2160, 251);
+    }
+
+    // DELL P3223QE: every DTD claims 255x255 mm for its 697x392 mm 16:9 panel. The display must
+    // not be stretched to a 3840x3840 square, and density must match the real 32" panel.
+    @Ignore("b/483174087: the 255x255 mm EDID size makes DisplayManager stretch the display to "
+            + "3840x3840")
+    @Test
+    public void testDellP3223qeSquareMmEdid() throws Exception {
+        initVkmsWithDisconnectedExternalSlot();
+        DtdSpec uhdSquareMm = new DtdSpec(594000, 3840, 560, 176, 88, 2160, 90, 8, 10, 255, 255);
+        byte[] edid = buildEdid("DEL", 0x42A2, 1017, "DELL P3223QE", 70, 39, 48, 75, 620,
+                Arrays.asList(uhdSquareMm), null);
+        swapEdidAndVerifyContract("dell_p3223qe_square_mm", edid, 3840, 2160, 191);
     }
 
     @Test

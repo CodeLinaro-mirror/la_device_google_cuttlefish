@@ -61,7 +61,6 @@ PRODUCT_SOURCE_ROOT_DIRS += \
     -vendor/auto/embedded/CarServiceGoogleRRO/ \
     -vendor/google_devices/eos/ \
     -vendor/google_devices/sw5100/ \
-    -vendor/google_shared/extended-reality/ar1/common/ \
     -vendor/google/services/GoogleRil/native/ \
     -vendor/google/apps/ModemService/native/modem_svc/ \
     vendor/mediatek/t900/
@@ -334,11 +333,13 @@ PRODUCT_PACKAGES += \
 #
 # Weaver aidl HAL
 #
+ifneq ($(DESKTOP_WEAVER_IMPL),pinweaver)
 PRODUCT_PACKAGES += \
     com.android.hardware.weaver.cf
 
 PRODUCT_VENDOR_PROPERTIES += \
     ro.boot.vendor.apex.com.android.hardware.weaver=none
+endif
 
 #
 # Authsecret AIDL HAL
@@ -432,9 +433,12 @@ PRODUCT_PACKAGES += $(LOCAL_DUMPSTATE_PRODUCT_PACKAGE)
 #
 # Gatekeeper
 #
+ifneq ($(DESKTOP_GATEKEEPER_IMPL),trusty)
 PRODUCT_PACKAGES += \
   com.android.hardware.gatekeeper.cf_remote \
   com.android.hardware.gatekeeper.nonsecure \
+
+endif
 
 #
 # Oemlock
@@ -481,6 +485,7 @@ endif
 #
 TRUSTY_KEYMINT_IMPL ?= rust
 
+ifneq ($(DESKTOP_USE_TRUSTY_VM),true)
 ifeq ($(TRUSTY_SYSTEM_VM), enabled_with_placeholder_trusted_hal)
     $(call soong_config_set_bool, trusty_system_vm, enabled, true)
     $(call soong_config_set_bool, trusty_system_vm, placeholder_trusted_hal, true)
@@ -490,14 +495,18 @@ ifeq ($(TRUSTY_SYSTEM_VM), enabled_with_placeholder_trusted_hal)
     $(call inherit-product, packages/modules/Virtualization/guest/trusty/security_vm/security_vm.mk)
 
 endif
+endif
 
 #
 # KeyMint HAL
 #
+ifneq ($(DESKTOP_KEYMINT_IMPL),trusty)
 PRODUCT_PACKAGES += \
 	com.android.hardware.keymint.rust_cf_remote \
 	com.android.hardware.keymint.rust_nonsecure \
 	com.android.hardware.keymint.rust_cf_guest_trusty_nonsecure \
+
+endif
 
 # Indicate that KeyMint includes support for the ATTEST_KEY key purpose.
 PRODUCT_COPY_FILES += \
@@ -546,7 +555,8 @@ ifeq ($(RELEASE_AIDL_USE_UNFROZEN),true)
         npu_test_model.tflite \
         npu_test_input.inp \
         npu_test_output.ref \
-        npu_test_config.textproto
+        npu_test_config.textproto \
+        npu_test_config_uncompiled.textproto
 
     PRODUCT_VENDOR_PROPERTIES += \
         ro.vendor.npu.litert.dispatch_lib=liblitert_dispatch_mock.so \

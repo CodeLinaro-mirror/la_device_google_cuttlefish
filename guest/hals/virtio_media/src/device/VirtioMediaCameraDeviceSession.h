@@ -31,6 +31,7 @@
 #include <deque>
 #include <list>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "V4l2BufferMemory.h"
@@ -132,9 +133,7 @@ class VirtioMediaCameraDeviceSession
   isStreamCombinationSupported(
       const ::aidl::android::hardware::camera::device::StreamConfiguration&
           config,
-      const std::vector<SupportedV4L2Format>& supportedFormats,
-      const ::android::hardware::camera::external::common::ExternalCameraConfig&
-          devCfg);
+      const std::vector<SupportedV4L2Format>& supportedFormats);
 
   static const int kMaxProcessedStream = 2;
   static const int kMaxStallStream = 1;
@@ -254,7 +253,7 @@ class VirtioMediaCameraDeviceSession
     uint32_t mProcessingFrameNumber = 0;
 
     // V4L2 frameIn
-    // (MJPG decode)-> mYu12Frame
+    // (Copy)-> mYu12Frame
     // (Scale)-> mScaledYu12Frames
     // (Format convert) -> output gralloc frames
     mutable std::mutex mBufferLock;  // Protect access to intermediate buffers
@@ -314,9 +313,7 @@ class VirtioMediaCameraDeviceSession
   // Check if input Stream is one of supported stream setting on this device
   static bool isSupported(
       const ::aidl::android::hardware::camera::device::Stream& stream,
-      const std::vector<SupportedV4L2Format>& supportedFormats,
-      const ::android::hardware::camera::external::common::ExternalCameraConfig&
-          cfg);
+      const std::vector<SupportedV4L2Format>& supportedFormats);
 
   ::aidl::android::hardware::camera::common::Status importBufferLocked(
       int32_t streamId, uint64_t bufId, buffer_handle_t buf,
@@ -469,6 +466,15 @@ class VirtioMediaCameraDeviceSession
   // The max tolerant lag between the dequeued v4l2 buffer and current capture
   // request.
   uint64_t mMaxLagNs;
+
+  // Offset added to the host buffer timestamp to get the SENSOR_TIMESTAMP.
+  // The host emulated camera stamps buffers with the host CLOCK_MONOTONIC,
+  // while the SENSOR_TIMESTAMP must be on the systemTime(SYSTEM_TIME_MONOTONIC)
+  // time base; the clocks run at the same rate but from different origins.
+  // The minimum difference seen is the one least inflated by delivery delay.
+  std::optional<nsecs_t> mMinClockOffset;
+  // Last SENSOR_TIMESTAMP reported.
+  nsecs_t mLastShutterTs = 0;
 };
 
 }  // namespace implementation

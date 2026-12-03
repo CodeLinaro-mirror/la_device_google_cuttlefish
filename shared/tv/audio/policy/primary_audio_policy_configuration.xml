@@ -47,6 +47,18 @@
                       samplingRates="44100 48000"
                       channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
         </mixPort>
+        <!-- The client writes an AV sync header before each buffer; the HAL validates it. -->
+        <mixPort name="hw_av_sync_output" role="source" maxOpenCount="1" maxActiveCount="1"
+                 flags="AUDIO_OUTPUT_FLAG_DIRECT AUDIO_OUTPUT_FLAG_HW_AV_SYNC">
+            <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                     samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+        </mixPort>
+        <!-- Encoded HW_AV_SYNC: the client writes an AV sync header before each buffer. -->
+        <mixPort name="compressed_hw_av_sync_output" role="source" maxOpenCount="1" maxActiveCount="1"
+                 flags="AUDIO_OUTPUT_FLAG_DIRECT AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD AUDIO_OUTPUT_FLAG_HW_AV_SYNC">
+            <profile name="" format="AUDIO_FORMAT_APE" samplingRates="44100 48000" channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO"/>
+            <profile name="" format="AUDIO_FORMAT_MP3" samplingRates="44100 48000" channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO"/>
+        </mixPort>
         <mixPort name="primary input" role="sink">
             <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
                      samplingRates="8000 11025 16000 32000 44100 48000"
@@ -93,7 +105,7 @@
     </devicePorts>
     <routes>
         <route type="mix" sink="Speaker"
-               sources="primary output,sync_compressed_offload,mmap_no_irq_out"/>
+               sources="primary output,sync_compressed_offload,mmap_no_irq_out,hw_av_sync_output,compressed_hw_av_sync_output"/>
         <route type="mix" sink="primary input"
                sources="Built-In Mic"/>
         <route type="mix" sink="mmap_no_irq_in"
