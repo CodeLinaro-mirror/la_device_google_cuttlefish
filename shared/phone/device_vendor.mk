@@ -73,6 +73,13 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     com.android.hardware.nfc
 
+# Virtual trackpad for connected displays
+ifeq ($(RELEASE_PACKAGE_VIRTUAL_PERIPHERAL),true)
+PRODUCT_PACKAGES += \
+    VirtualPeripheral \
+    preinstalled-packages-cuttlefish-system-ext.xml
+endif
+
 TARGET_BOARD_INFO_FILE ?= device/google/cuttlefish/shared/phone/android-info.txt
 ifneq (,$(findstring phone,$(TARGET_PRODUCT)))
 $(call soong_config_set_bool,cuttlefish_config,use_phone_audio_policy,true)

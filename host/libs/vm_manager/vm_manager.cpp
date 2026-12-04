@@ -50,11 +50,6 @@ std::unique_ptr<VmManager> GetVmManager(VmmMode vmm_mode, Arch arch) {
     LOG(ERROR) << "Invalid VM manager: " << vmm_mode;
     return {};
   }
-  if (!vmm->IsSupported()) {
-    LOG(ERROR) << "VM manager " << vmm_mode
-               << " is not supported on this machine.";
-    return {};
-  }
   return vmm;
 }
 
@@ -111,8 +106,9 @@ VmManagerComponent() {
       .registerProvider([](const CuttlefishConfig& config,
                            const CuttlefishConfig::InstanceSpecific& instance) {
         auto vmm = GetVmManager(config.vm_manager(), instance.target_arch());
-        CHECK(vmm) << "Invalid VMM/Arch: \"" << config.vm_manager() << "\""
-                   << (int)instance.target_arch() << "\"";
+        CHECK(vmm && vmm->IsSupported())
+            << "Invalid or unsupported VMM/Arch: \"" << config.vm_manager()
+            << "\"" << (int)instance.target_arch() << "\"";
         return vmm.release();  // fruit takes ownership of raw pointers
       })
       .addMultibinding<CommandSource, VmmCommands>()

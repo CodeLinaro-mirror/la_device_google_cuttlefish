@@ -35,9 +35,16 @@ $(call inherit-product, device/google/cuttlefish/shared/device.mk)
 
 # Loads the camera HAL and which set of cameras is required.
 $(call inherit-product, device/google/cuttlefish/shared/camera/device_vendor.mk)
-$(call inherit-product, device/google/cuttlefish/shared/camera/config/standard.mk)
+$(call inherit-product, device/google/cuttlefish/shared/camera/config/external.mk)
 
 PRODUCT_PACKAGES += \
     android.hardware.bluetooth.audio-impl \
     desktop_core_hardware.prebuilt.xml \
     desktop_excluded_hardware.prebuilt.xml
+
+# Virtual trackpad for connected displays
+ifeq ($(RELEASE_PACKAGE_VIRTUAL_PERIPHERAL),true)
+PRODUCT_PACKAGES += \
+    VirtualPeripheral \
+    preinstalled-packages-cuttlefish-system-ext.xml
+endif
