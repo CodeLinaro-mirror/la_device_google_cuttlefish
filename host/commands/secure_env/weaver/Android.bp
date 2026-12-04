@@ -29,6 +29,7 @@ rust_library_host {
         "liblog_rust",
         "libnix",
         "libsecure_env_common",
+        "libsecure_env_ffi",
         "libserde",
         "libserde_json",
         "libsubtle",

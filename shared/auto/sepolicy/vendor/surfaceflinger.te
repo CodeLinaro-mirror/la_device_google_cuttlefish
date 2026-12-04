@@ -1,0 +1,6 @@
+# Allow surfaceflinger to perform binder IPC to automotive_display_service
+# (cardisplayproxyd).
+# TODO(b/582828539): Temporary until cardisplayproxyd is disabled for board API
+# level 202704 or newer and this coredomain rule moves to
+# system/sepolicy/private/automotive_display_service.te.
+binder_call(surfaceflinger, automotive_display_service_server)

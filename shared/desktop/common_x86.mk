@@ -19,13 +19,7 @@ $(call inherit-product, $(LOCAL_PATH)/common.mk)
 AL_BINARY_TRANSLATION_MODE ?= houdini_primary_ndk_translation_secondary
 
 ifeq ($(AL_BINARY_TRANSLATION_MODE), ndk_translation_only)
-
-ifneq ($(wildcard vendor/unbundled_google/libs/ndk_translation/x86_64_ndk_translation_support.mk),)
-$(call inherit-product, vendor/unbundled_google/libs/ndk_translation/x86_64_ndk_translation_support.mk)
-else
-$(call inherit-product-if-exists, vendor/google_shared/ndk_translation_prebuilt/current64/product_arm64.mk)
-endif
-
+# Handled below.
 else ifeq ($(AL_BINARY_TRANSLATION_MODE), houdini_only)
 
 $(call inherit-product-if-exists, vendor/google_devices/desktop_ibt/houdini64.mk)
@@ -33,18 +27,25 @@ $(call inherit-product-if-exists, vendor/google_devices/desktop_ibt/houdini64.mk
 else ifeq ($(AL_BINARY_TRANSLATION_MODE), houdini_primary_ndk_translation_secondary)
 
 $(call inherit-product-if-exists, vendor/google_devices/desktop_ibt/houdini64.mk)
-
 NDK_TRANSLATION_AS_2ND_NATIVE_BRIDGE=true
-ifneq ($(wildcard vendor/unbundled_google/libs/ndk_translation/x86_64_ndk_translation_support.mk),)
-$(call inherit-product, vendor/unbundled_google/libs/ndk_translation/x86_64_ndk_translation_support.mk)
-else
-$(call inherit-product-if-exists, vendor/google_shared/ndk_translation_prebuilt/current64/product_arm64.mk)
-endif
 
 else
 
 $(error Unknown AL_BINARY_TRANSLATION_MODE=$(AL_BINARY_TRANSLATION_MODE))
 
+endif
+
+# mk2rbc requires static or bounded path patterns in inherit-product(-if-exists)
+# to generate Starlark load() statements and rejects bare variable arguments
+# (e.g. $(call inherit-product-if-exists, $(NDK_TRANSLATION_PRODUCT_MK))).
+# Therefore, inherit the literal makefile path here rather than storing the
+# resolved path in a variable and inheriting it in each branch above.
+ifneq (,$(filter ndk_translation_only houdini_primary_ndk_translation_secondary,$(AL_BINARY_TRANSLATION_MODE)))
+ifneq ($(wildcard vendor/unbundled_google/libs/ndk_translation/x86_64_ndk_translation_support.mk),)
+$(call inherit-product, vendor/unbundled_google/libs/ndk_translation/x86_64_ndk_translation_support.mk)
+else
+$(call inherit-product-if-exists, vendor/google_shared/ndk_translation_prebuilt/current64/product_arm64.mk)
+endif
 endif
 
 # By default, use the x86 common variant of the layout

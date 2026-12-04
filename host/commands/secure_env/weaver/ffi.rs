@@ -21,18 +21,29 @@ use std::os::fd::OwnedFd;
 ///
 /// # Safety
 ///
-/// `fd_in`, `fd_out` and `snapshot_fd` must be valid and open file descriptors and the caller must
-/// not use or close them after the call. `storage_path` must be a valid null-terminated C string.
+/// `fd_in`, `fd_out`, and `snapshot_fd` are passed across the FFI boundary as `OwnedFd`, so the
+/// caller must ensure they are valid, open file descriptors and must not use or close them after
+/// the call (ownership is transferred to Rust). `storage_path` must be a valid, non-null pointer
+/// to a null-terminated C string that remains valid and unmodified for the duration of the call
+/// (it does not need to be a valid filesystem path for memory safety; invalid paths result in
+/// normal I/O errors). `trm` must be a valid pointer to a `TpmResourceManager` that remains valid
+/// for the duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weaver_ta_main(
     fd_in: OwnedFd,
     fd_out: OwnedFd,
-    storage_path: *const libc::c_char,
+    storage_path: *const libc::c_char, // Path to the JSON file used to persist slot state.
+    trm: *mut libc::c_void,
     snapshot_fd: OwnedFd,
 ) {
-    // SAFETY: The caller guarantees `storage_path` is a valid null-terminated C string.
+    // SAFETY: The caller guarantees `storage_path` is a valid, non-null pointer to a
+    // null-terminated C string that remains valid and unmodified during this call.
     let storage_path =
         unsafe { std::ffi::CStr::from_ptr(storage_path) }.to_string_lossy().into_owned();
     let snapshot_socket = std::os::unix::net::UnixStream::from(snapshot_fd);
-    weaver_cf::ta_main(fd_in.into(), fd_out.into(), storage_path, snapshot_socket)
+    // SAFETY: The caller guarantees `trm` is a valid `TpmResourceManager` pointer for the duration
+    // of the call as the only safety precondition of `weaver_cf::ta_main` (`fd_in`, `fd_out`, and
+    // `snapshot_fd` are already safe `OwnedFd` values whose FFI preconditions are satisfied at
+    // function entry, and `storage_path` has been converted to a `String`).
+    unsafe { weaver_cf::ta_main(fd_in.into(), fd_out.into(), storage_path, trm, snapshot_socket) }
 }

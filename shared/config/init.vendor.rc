@@ -109,6 +109,11 @@ on property:sys.boot_completed=1
 on sys-boot-completed-set && property:persist.sys.zram_enabled=1
     swapon_all
 
+# Native-only (no-zygote) targets do not run CuttlefishService (EventReporter),
+# so report boot completion once to the host kernel log monitor directly.
+on sys-boot-completed-set && property:ro.zygote=no_zygote
+    write /dev/kmsg "VIRTUAL_DEVICE_BOOT_COMPLETED\n"
+
 service modprobe_zram /system/bin/modprobe -a -d /system/lib/modules zram.ko
     user root
     group root

@@ -114,6 +114,10 @@ PRODUCT_PACKAGES += \
 PRODUCT_PRODUCT_PROPERTIES += \
     bluetooth.sco.managed_by_audio=true
 
+# Force Desktop-First mode on default display for virtual desktop Cuttlefish
+PRODUCT_PRODUCT_PROPERTIES += \
+    persist.wm.debug.force_desktop_first_on_default_display_for_testing=true
+
 # Display debugging and testing tool
 PRODUCT_PACKAGES += \
     modetest
