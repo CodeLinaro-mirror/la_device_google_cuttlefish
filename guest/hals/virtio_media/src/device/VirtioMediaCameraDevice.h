@@ -102,16 +102,6 @@ class VirtioMediaCameraDevice : public BnCameraDevice {
       int fd,
       ::android::hardware::camera::common::V1_0::helper::CameraMetadata*);
 
-  // Helper function for initOutputCharskeys
-  template <size_t SIZE>
-  status_t initOutputCharsKeysByFormat(
-      ::android::hardware::camera::common::V1_0::helper::CameraMetadata*
-          metadata,
-      const std::vector<uint32_t>& fourccs,
-      const std::array<int, SIZE>& halFormats, int streamConfigTag,
-      int streamConfigurationKey, int minFrameDurationKey,
-      int stallDurationKey);
-
   status_t calculateMinFps(
       ::android::hardware::camera::common::V1_0::helper::CameraMetadata*);
 

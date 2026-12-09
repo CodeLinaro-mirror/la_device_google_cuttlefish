@@ -26,11 +26,9 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/handheld_vendor.mk)
 
 $(call inherit-product, frameworks/native/build/tablet-7in-xhdpi-2048-dalvik-heap.mk)
 $(call inherit-product, device/google/cuttlefish/shared/bluetooth/device_vendor.mk)
-$(call inherit-product, device/google/cuttlefish/shared/gnss/device_vendor.mk)
 $(call inherit-product, device/google/cuttlefish/shared/graphics/device_vendor.mk)
 $(call inherit-product, device/google/cuttlefish/shared/secure_element/device_vendor.mk)
 $(call inherit-product, device/google/cuttlefish/shared/swiftshader/device_vendor.mk)
-$(call inherit-product, device/google/cuttlefish/shared/sensors/device_vendor.mk)
 $(call inherit-product, device/google/cuttlefish/shared/device.mk)
 
 # Loads the camera HAL and which set of cameras is required.
@@ -39,6 +37,7 @@ $(call inherit-product, device/google/cuttlefish/shared/camera/config/external.m
 
 PRODUCT_PACKAGES += \
     android.hardware.bluetooth.audio-impl \
+    cuttlefish_desktop_overlay_frameworks_base_core \
     desktop_core_hardware.prebuilt.xml \
     desktop_excluded_hardware.prebuilt.xml
 

@@ -23,7 +23,9 @@
 namespace cuttlefish {
 namespace vkms_controller {
 
-#define EDP_MONITOR_LIST(X) X(REDRIX)
+#define EDP_MONITOR_LIST(X) \
+  X(REDRIX)                 \
+  X(RUBY)
 
 #define DP_MONITOR_LIST(X)   \
   X(ACI_9713_ASUS_VE258_DP)  \

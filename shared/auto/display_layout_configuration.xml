@@ -1,0 +1,54 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<!--
+/*
+** Copyright 2026, The Android Open Source Project
+**
+** Licensed under the Apache License, Version 2.0 (the "License");
+** you may not use this file except in compliance with the License.
+** You may obtain a copy of the License at
+**
+**     http://www.apache.org/licenses/LICENSE-2.0
+**
+** Unless required by applicable law or agreed to in writing, software
+** distributed under the License is distributed on an "AS IS" BASIS,
+** WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+** See the License for the specific language governing permissions and
+** limitations under the License.
+*/
+-->
+<!--
+  Display layout shared by the single-display (config=auto) and the runtime
+  multi-display (config=auto_md + androidboot.product.profile=mumd) boots.
+
+  Entries for displays that are not connected are skipped by
+  LogicalDisplayMapper, so with only two displays this is equivalent to having
+  no layout file: port 0 is the default display and the cluster on port 1 stays
+  in the default display group. With four displays each passenger display gets
+  its own display group so that it can be powered on/off independently.
+-->
+<layouts>
+  <layout>
+    <!-- Use the default state -->
+    <state>-1</state>
+
+    <!-- Driver display -->
+    <display enabled="true" defaultDisplay="true">
+      <port>0</port>
+    </display>
+
+    <!-- Cluster display (default display group) -->
+    <display enabled="true" defaultDisplay="false">
+      <port>1</port>
+    </display>
+
+    <!-- 1st passenger display -->
+    <display enabled="true" defaultDisplay="false" displayGroup="passenger_display2">
+      <port>2</port>
+    </display>
+
+    <!-- 2nd passenger display -->
+    <display enabled="true" defaultDisplay="false" displayGroup="passenger_display3">
+      <port>3</port>
+    </display>
+  </layout>
+</layouts>

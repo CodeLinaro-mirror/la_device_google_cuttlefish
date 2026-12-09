@@ -3,4 +3,5 @@ options vmw_vsock_virtio_transport_common virtio_transport_max_vsock_pkt_buf_siz
 # TODO(b/176860479): Remove once goldfish and cuttlefish share a wifi implementation
 options mac80211_hwsim radios=0
 # Override V4L2 buffer timestamps from the host with the guest's monotonic clock
-options virtio_media override_timestamp=true
+# TODO(b/578978517): Remove allow_userptr=true once the HAL uses V4L2_MEMORY_DMABUF
+options virtio_media override_timestamp=true allow_userptr=true

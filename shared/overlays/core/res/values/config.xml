@@ -89,6 +89,9 @@
     <!-- Whether to allow bypassing content safety sandboxing. -->
     <bool name="config_allowBypassingContentSafetySandboxing">true</bool>
 
+    <!-- Whether or not to enable Profcollect app profiles. -->
+    <bool name="config_profcollectAppProfilingEnabled">true</bool>
+
     <!-- Whether or not to enable Profcollect system profiles. -->
     <bool name="config_profcollectSystemProfilingEnabled">true</bool>
 </resources>

@@ -14,4 +14,6 @@
 # limitations under the License.
 #
 
+$(call inherit-product, device/google/desktop/common/security.mk)
 PRODUCT_PACKAGES += pvmfw-cf
+$(call soong_config_set_bool, trusty_system_vm, keymint_rot_nonsecure, true)
